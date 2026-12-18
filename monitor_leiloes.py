@@ -20,6 +20,10 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
+from taskforce.monitor import processar_taskforce
+from taskforce.parser import linha_e_task_force
+from taskforce.store import TaskForceStore
+
 # --- Configurações Gerais ---
 SCOPES = ['https://www.googleapis.com/auth/gmail.readonly']
 CREDENTIALS_FILE = 'credentials.json'
@@ -28,6 +32,7 @@ TOKEN_FILE = 'token.json'
 # --- Configurações Redis ---
 REDIS_URL = os.getenv('REDIS_URL', 'redis://spots_redis:6379/0')
 redis_client = redis.Redis.from_url(REDIS_URL, decode_responses=True)
+taskforce_store = TaskForceStore(redis_client)
 
 # --- Configurações Google Sheets ---
 SHEETS_CREDS_PATH = "credentials_sheets.json"
@@ -116,6 +121,38 @@ def get_full_email_body(payload):
         dados_descodificados = base64.urlsafe_b64decode(body_to_decode.encode('ASCII'))
         return dados_descodificados.decode('utf-8')
     return None
+
+def extrair_dados_spot_leilao(corpo_do_email_html):
+    """Extrai o spot regular da tabela de 6 colunas, ignorando linhas Task Force."""
+    soup = BeautifulSoup(corpo_do_email_html, 'html.parser')
+    tabela = soup.find('table')
+    if not tabela:
+        return None
+
+    linhas = tabela.find_all('tr')
+    if len(linhas) <= 1:
+        return None
+
+    cabecalhos = [c.get_text(strip=True) for c in linhas[0].find_all(['th', 'td'])]
+    celulas = linhas[1].find_all('td')
+    if len(celulas) != 6:
+        return None
+
+    valores = [c.get_text(strip=True) for c in celulas]
+    if linha_e_task_force(cabecalhos, valores):
+        return None
+
+    origem = valores[2].split("]")[1].strip() if "]" in valores[2] else valores[2]
+    destino = valores[3].split("]")[1].strip() if "]" in valores[3] else valores[3]
+
+    return {
+        'nome_viagem': valores[0].strip(),
+        'numero_viagem': valores[1].strip(),
+        'origem': origem,
+        'destino': destino,
+        'eta_origem': valores[4].strip().replace("-", "/"),
+        'veiculo': valores[5].strip(),
+    }
 
 def obter_dimensionamento():
     header_row_num = 1
@@ -231,6 +268,25 @@ def main():
         # --- FIM AUTENTICAÇÃO ---
 
         try:
+            service = build('gmail', 'v1', credentials=creds)
+        except Exception as e:
+            print(f"Erro ao autenticar Gmail: {e}")
+            time.sleep(60)
+            continue
+
+        try:
+            resultado_taskforce = processar_taskforce(service, taskforce_store)
+            if any(resultado_taskforce.values()):
+                print(f"Task Force: {resultado_taskforce}")
+        except HttpError as error:
+            print(f'Erro de API Task Force: {error}')
+            if error.resp.status in [401, 403] and os.path.exists(TOKEN_FILE):
+                os.remove(TOKEN_FILE)
+        except Exception:
+            print("Erro ao processar Task Force:")
+            traceback.print_exc()
+
+        try:
             rotas_com_status = obter_dimensionamento()
             if rotas_com_status is None:
                 time.sleep(60)
@@ -238,7 +294,6 @@ def main():
 
             origens_atuais = obter_origens_do_redis()
             
-            service = build('gmail', 'v1', credentials=creds)
             agora_utc = datetime.datetime.now(timezone.utc)
             limite_de_tempo = agora_utc - timedelta(minutes=MINUTOS_PARA_FILTRAR)
 
@@ -268,55 +323,53 @@ def main():
 
                         if not corpo_do_email_html: continue
 
-                        soup = BeautifulSoup(corpo_do_email_html, 'html.parser')
-                        tabela = soup.find('table')
+                        dados_spot = extrair_dados_spot_leilao(corpo_do_email_html)
+                        if not dados_spot:
+                            continue
 
-                        if tabela and len(tabela.find_all('tr')) > 1:
-                            celulas = tabela.find_all('tr')[1].find_all('td')
-                            if len(celulas) == 6:
-                                nome_viagem = celulas[0].get_text(strip=True).strip()
-                                numero_viagem = celulas[1].get_text(strip=True).strip()
-                                origem = celulas[2].get_text(strip=True).split("]")[1].strip() if "]" in celulas[2].get_text() else celulas[2].get_text(strip=True)
-                                destino = celulas[3].get_text(strip=True).split("]")[1].strip() if "]" in celulas[3].get_text() else celulas[3].get_text(strip=True)
-                                eta_origem = celulas[4].get_text(strip=True).strip().replace("-", "/")
-                                veiculo = celulas[5].get_text(strip=True).strip()
+                        nome_viagem = dados_spot['nome_viagem']
+                        numero_viagem = dados_spot['numero_viagem']
+                        origem = dados_spot['origem']
+                        destino = dados_spot['destino']
+                        eta_origem = dados_spot['eta_origem']
+                        veiculo = dados_spot['veiculo']
 
-                                regular = False
-                                rota_email = (origem.strip() + " | " + destino.strip())
-                                
-                                for item in rotas_com_status:
-                                    if rota_email == item['rota'] and item['status'] == 'REGULAR':
-                                        regular = True
-                                        break
-                                
-                                if origem.strip() in origens_atuais:
-                                    regular = True
-                                
-                                if not regular:
-                                    continue
+                        regular = False
+                        rota_email = (origem.strip() + " | " + destino.strip())
+                        
+                        for item in rotas_com_status:
+                            if rota_email == item['rota'] and item['status'] == 'REGULAR':
+                                regular = True
+                                break
+                        
+                        if origem.strip() in origens_atuais:
+                            regular = True
+                        
+                        if not regular:
+                            continue
 
-                                salvo_no_redis = salvar_email_no_redis(
-                                    msg_id, msg_date, subject_header, nome_viagem, 
-                                    numero_viagem, origem, destino, eta_origem, veiculo
-                                )
+                        salvo_no_redis = salvar_email_no_redis(
+                            msg_id, msg_date, subject_header, nome_viagem, 
+                            numero_viagem, origem, destino, eta_origem, veiculo
+                        )
+                        
+                        if salvo_no_redis:
+                            msg_date_sp = msg_date.astimezone(ZoneInfo("America/Sao_Paulo"))
+                            mensagem_formatada = (
+                                f"🚨 *Novo Spot recebido* 🚨\n"
+                                f"*Viagem Nº:* {numero_viagem}\n"
+                                f"*Origem:* {origem}\n"
+                                f"*Destino:* {destino}\n"
+                                f"*ETA Origem:* {eta_origem}\n"
+                                f"*Perfil:* {veiculo}\n"
+                                f"`Recebido: {msg_date_sp.strftime('%d/%m/%Y %H:%M')}`\n"
+                            )
+                            
+                            if envia_mensagem(mensagem_formatada):
+                                print(f"\n--- E-MAIL {msg_id} GUARDADO NO REDIS ---")
+                                emails_novos_inseridos += 1
                                 
-                                if salvo_no_redis:
-                                    msg_date_sp = msg_date.astimezone(ZoneInfo("America/Sao_Paulo"))
-                                    mensagem_formatada = (
-                                        f"🚨 *Novo Spot recebido* 🚨\n"
-                                        f"*Viagem Nº:* {numero_viagem}\n"
-                                        f"*Origem:* {origem}\n"
-                                        f"*Destino:* {destino}\n"
-                                        f"*ETA Origem:* {eta_origem}\n"
-                                        f"*Perfil:* {veiculo}\n"
-                                        f"`Recebido: {msg_date_sp.strftime('%d/%m/%Y %H:%M')}`\n"
-                                    )
-                                    
-                                    if envia_mensagem(mensagem_formatada):
-                                        print(f"\n--- E-MAIL {msg_id} GUARDADO NO REDIS ---")
-                                        emails_novos_inseridos += 1
-                                        
-                                    time.sleep(random.uniform(1, 3))
+                            time.sleep(random.uniform(1, 3))
 
                     except HttpError as error:
                         if error.resp.status == 429: time.sleep(5)
