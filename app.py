@@ -16,6 +16,12 @@ app.secret_key = os.getenv('SECRET_KEY', 'dev-secret-key-change-in-production')
 app.config['WTF_CSRF_ENABLED'] = True
 csrf = CSRFProtect(app)
 
+
+@app.context_processor
+def inject_brand_context():
+    logo_path = os.path.join(app.static_folder or '', 'img', 'logo-3zx.png')
+    return {'logo_disponivel': os.path.exists(logo_path)}
+
 # Configuração do Redis (Apontando para o spots_redis)
 REDIS_URL = os.getenv('REDIS_URL', 'redis://spots_redis:6379/0')
 redis_client = redis.Redis.from_url(REDIS_URL, decode_responses=True)
@@ -118,12 +124,12 @@ def logout():
 @app.route('/')
 @login_required
 def overview():
-    return render_template('overview.html')
+    return render_template('overview.html', active_page='overview')
 
 @app.route('/taskforce')
 @login_required
 def taskforce_dashboard():
-    return render_template('taskforce.html')
+    return render_template('taskforce.html', active_page='taskforce')
 
 @app.route('/origens', methods=['GET', 'POST'])
 @login_required
@@ -141,7 +147,7 @@ def origens():
         
         return redirect(url_for('origens'))
     
-    return render_template('origens.html', origens=lista_origens)
+    return render_template('origens.html', origens=lista_origens, active_page='origens')
 
 # API Endpoints
 @app.route('/api/origens', methods=['GET'])

@@ -28,6 +28,43 @@ def _login(client):
     return resposta
 
 
+def test_login_renderiza_novo_design_com_assets_locais(pagina_app):
+    client = pagina_app.app.test_client()
+
+    pagina = client.get("/login").get_data(as_text=True)
+
+    assert "Entrar no painel" in pagina
+    assert "css/app.css" in pagina
+    assert "js/core.js" in pagina
+    assert "fonts.googleapis" not in pagina
+    assert "fonts.gstatic" not in pagina
+    assert 'id="toggle-password"' in pagina
+
+
+def test_login_credenciais_invalidas_mostram_erro(pagina_app):
+    client = pagina_app.app.test_client()
+
+    resposta = client.post("/login", data={"username": "admin", "password": "errada"})
+
+    assert resposta.status_code == 200
+    assert "Usuário ou senha incorretos." in resposta.get_data(as_text=True)
+
+
+def test_shell_autenticado_tem_navegacao_e_status(pagina_app):
+    client = pagina_app.app.test_client()
+    _login(client)
+
+    pagina = client.get("/").get_data(as_text=True)
+
+    assert "app-shell" in pagina
+    assert 'id="rail-toggle"' in pagina
+    assert 'href="/taskforce"' in pagina
+    assert 'href="/origens"' in pagina
+    assert 'id="rail-status-label"' in pagina
+    assert 'id="toast-stack"' in pagina
+    assert "fonts.googleapis" not in pagina
+
+
 def test_paginas_exigem_login(pagina_app):
     client = pagina_app.app.test_client()
     for rota in ("/", "/taskforce", "/origens"):
