@@ -21,7 +21,7 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
 from taskforce.monitor import processar_taskforce
-from taskforce.parser import linha_e_task_force
+from taskforce.parser import linha_e_task_force, normalizar_chave
 from taskforce.store import TaskForceStore
 
 # --- Configurações Gerais ---
@@ -37,7 +37,8 @@ taskforce_store = TaskForceStore(redis_client)
 # --- Configurações Google Sheets ---
 SHEETS_CREDS_PATH = "credentials_sheets.json"
 SPREADSHEET_ID = "18a1S-ITSS6VATOCoJRZDx02pivQB6DZeNfi7SW-BKH8"
-WORKSHEET_NAME = "DIMENSIONAMENTO"
+WORKSHEET_NAME = "DIMENSIONAMENTO_V2_2026"
+STATUS_ROTA_ATIVA = "ATIVA"
 SHEETS_SCOPES = [
     'https://www.googleapis.com/auth/spreadsheets',
     'https://www.googleapis.com/auth/drive'
@@ -154,6 +155,31 @@ def extrair_dados_spot_leilao(corpo_do_email_html):
         'veiculo': valores[5].strip(),
     }
 
+def extrair_rotas_ativas(cabecalhos, linhas):
+    """Extrai rotas da planilha V2 cujo STATUS DA ROTA é ATIVA."""
+    indices = {}
+    for indice, cabecalho in enumerate(cabecalhos or []):
+        chave = normalizar_chave(cabecalho)
+        if chave in ("rota", "status da rota") and chave not in indices:
+            indices[chave] = indice
+
+    if "rota" not in indices or "status da rota" not in indices:
+        raise ValueError("Colunas obrigatórias 'ROTA' e 'STATUS DA ROTA' não encontradas.")
+
+    indice_rota = indices["rota"]
+    indice_status = indices["status da rota"]
+    rotas = []
+    for linha in linhas or []:
+        if indice_rota >= len(linha) or indice_status >= len(linha):
+            continue
+        status = (linha[indice_status] or "").strip()
+        rota = (linha[indice_rota] or "").strip()
+        if not rota or normalizar_chave(status) != "ativa":
+            continue
+        rotas.append({"rota": rota, "status": STATUS_ROTA_ATIVA})
+    return rotas
+
+
 def obter_dimensionamento():
     header_row_num = 1
     try:
@@ -165,29 +191,18 @@ def obter_dimensionamento():
         print(f"Abrindo planilha: {SPREADSHEET_ID} | Aba: {WORKSHEET_NAME}")
         spreadsheet = client.open_by_key(SPREADSHEET_ID)
         worksheet = spreadsheet.worksheet(WORKSHEET_NAME)
-        headers = worksheet.row_values(header_row_num)
+        valores = worksheet.get_all_values()
+        if not valores:
+            print("Aviso: aba de dimensionamento vazia.")
+            return []
 
-        try:
-            rota_col_index = headers.index('ROTA') + 1
-            regular_col_index = headers.index('Rota') + 1
-        except ValueError as e:
-            print(f"Erro: Coluna obrigatória não encontrada. Verifique o cabeçalho.")
-            return None
-
-        rota_data = worksheet.col_values(rota_col_index)[header_row_num:]
-        regular_data = worksheet.col_values(regular_col_index)[header_row_num:]
-
-        rotas_com_status = []
-        for i in range(len(rota_data)):
-            rota_item = rota_data[i] if i < len(rota_data) else ""
-            regular_item = regular_data[i] if i < len(regular_data) else ""
-            
-            rotas_com_status.append({
-                'rota': rota_item.strip(),
-                'status': regular_item.strip()
-            })
+        rotas_com_status = extrair_rotas_ativas(valores[0], valores[header_row_num:])
+        print(f"Rotas ativas encontradas: {len(rotas_com_status)}")
         return rotas_com_status
 
+    except ValueError as e:
+        print(f"Erro: {e}")
+        return None
     except Exception as e:
         print(f"Erro inesperado ao obter dados do Sheets: {e}")
         return None
@@ -338,7 +353,7 @@ def main():
                         rota_email = (origem.strip() + " | " + destino.strip())
                         
                         for item in rotas_com_status:
-                            if rota_email == item['rota'] and item['status'] == 'REGULAR':
+                            if rota_email == item['rota'] and item['status'] == STATUS_ROTA_ATIVA:
                                 regular = True
                                 break
                         

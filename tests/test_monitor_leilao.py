@@ -71,3 +71,48 @@ def test_html_sem_tabela_ou_linha_suficiente_retorna_none():
 
     assert extrair_dados_spot_leilao("<p>sem tabela</p>") is None
     assert extrair_dados_spot_leilao(_html_leilao([])) is None
+
+
+def test_extrair_rotas_ativas_da_planilha_v2():
+    from monitor_leiloes import extrair_rotas_ativas
+
+    cabecalhos = [
+        "NOMENCLATURA ROTA",
+        "ROTA",
+        "SIGLA ORIGEM",
+        "SIGLA DESTINO",
+        "STATUS DA ROTA",
+    ]
+    linhas = [
+        ["FBS-SP20 | FBS-SP9", "FBS_SP_FrancodaRocha_02 | FBS_SP_Franco da Rocha", "FBS-SP20", "FBS-SP9", "ATIVA"],
+        ["X | Y", "X | Y", "X", "Y", "INATIVA"],
+        ["Z | W", "Z | W", "Z", "W", ""],
+        ["A | B", "A | B", "A", "B", "ativa"],
+    ]
+
+    rotas = extrair_rotas_ativas(cabecalhos, linhas)
+
+    assert rotas == [
+        {"rota": "FBS_SP_FrancodaRocha_02 | FBS_SP_Franco da Rocha", "status": "ATIVA"},
+        {"rota": "A | B", "status": "ATIVA"},
+    ]
+
+
+def test_extrair_rotas_ativas_encontra_cabecalhos_com_variacoes_de_caixa_e_espaco():
+    from monitor_leiloes import extrair_rotas_ativas
+
+    cabecalhos = ["  rota  ", "Status da  Rota"]
+    linhas = [["Rota X | Rota Y", "Ativa"]]
+
+    assert extrair_rotas_ativas(cabecalhos, linhas) == [{"rota": "Rota X | Rota Y", "status": "ATIVA"}]
+
+
+def test_extrair_rotas_ativas_exige_colunas_rota_e_status():
+    import pytest
+
+    from monitor_leiloes import extrair_rotas_ativas
+
+    with pytest.raises(ValueError):
+        extrair_rotas_ativas(["ROTA"], [["X | Y"]])
+    with pytest.raises(ValueError):
+        extrair_rotas_ativas(["STATUS DA ROTA"], [["ATIVA"]])
