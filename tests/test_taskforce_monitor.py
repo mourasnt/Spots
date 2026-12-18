@@ -53,6 +53,7 @@ class FakeGmail:
         self.get_calls = []
         self.thread_calls = []
         self.fail_get_ids = set()
+        self.fail_thread_ids = set()
         self._messages = _FakeMessages(self)
         self._threads = _FakeThreads(self)
 
@@ -78,6 +79,8 @@ class FakeGmail:
         return self.mensagens[msg_id]
 
     def thread_response(self, thread_id, format):
+        if thread_id in self.fail_thread_ids:
+            raise RuntimeError("falha simulada na thread")
         ids = self.threads_por_id.get(thread_id, [])
         if format == "minimal":
             return {"id": thread_id, "messages": [{"id": msg_id} for msg_id in ids]}
@@ -302,6 +305,34 @@ def test_verificacao_final_ignora_resposta_enviada_depois_do_corte_e_encerra(red
     processar_taskforce(gmail, store, depois_do_corte + timedelta(days=1))
     assert len(gmail.thread_calls) == total_consultas
     assert store.obter("PRL-5057")["status"] == "nao_aceito"
+
+
+def test_erro_em_uma_thread_nao_impede_avaliacao_dos_outros_prls(redis_client):
+    store = TaskForceStore(redis_client)
+    gmail = FakeGmail()
+    recebido = datetime(2026, 12, 18, 10, 0, tzinfo=UTC)
+    gmail.add_message(
+        _pedido(msg_id="msg-bad", thread_id="thread-bad", recebido_em=recebido, prl="PRL-1001", rota="R-BAD")
+    )
+    gmail.add_message(
+        _pedido(
+            msg_id="msg-good",
+            thread_id="thread-good",
+            recebido_em=recebido - timedelta(minutes=1),
+            prl="PRL-1002",
+            rota="R-GOOD",
+        )
+    )
+    gmail.fail_thread_ids.add("thread-bad")
+
+    processar_taskforce(gmail, store, recebido + timedelta(hours=2))
+
+    bom = store.obter("PRL-1002")
+    ruim = store.obter("PRL-1001")
+    assert bom["status"] == "nao_aceito"
+    assert ruim["status"] == "nao_aceito"
+    assert ruim["verificacao_final_em"] is None
+    assert ruim["resposta"] is None
 
 
 def test_erro_na_gmail_nao_salva_checkpoint_nem_marca_email(redis_client, agora):

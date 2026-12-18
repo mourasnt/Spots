@@ -71,6 +71,35 @@ def test_texto_plano_remove_citacao_marcada_por_maior_e_assinatura():
     assert evidencia["trecho"] == "OK, iremos atender."
 
 
+def test_texto_plano_com_atribuicao_quebrada_em_varias_linhas_nao_conta():
+    texto = (
+        "Em seg., 21 de dez. de 2026 às 11:30, Operação 3ZX <\n"
+        "operacao@3zx.com.br> escreveu:\n"
+        "\n"
+        "> Prezados"
+    )
+    msg = montar_mensagem_gmail(texto=texto)
+
+    assert analisar_resposta(msg) is None
+
+
+def test_texto_plano_com_atribuicao_quebrada_mantem_apenas_texto_proprio():
+    texto = (
+        "OK, iremos atender.\n"
+        "\n"
+        "Em seg., 21 de dez. de 2026 às 11:30, Operação 3ZX <\n"
+        "operacao@3zx.com.br> escreveu:\n"
+        "\n"
+        "> Prezados"
+    )
+    msg = montar_mensagem_gmail(texto=texto)
+
+    evidencia = analisar_resposta(msg)
+
+    assert evidencia is not None
+    assert evidencia["trecho"] == "OK, iremos atender."
+
+
 def test_texto_plano_so_com_assinatura_nao_conta():
     msg = montar_mensagem_gmail(texto="-- \nEmmanuel Souza\n3ZX")
 

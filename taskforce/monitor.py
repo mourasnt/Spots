@@ -126,41 +126,51 @@ def _verificar_doc(service, doc, agora):
     monitorado_ate = _parse_iso(doc.get("monitorado_ate"))
 
     melhor = None
+    houve_falha_em_thread = False
     for thread in doc.get("threads") or []:
-        thread_id, novos_ids = _tem_novas_mensagens(service, thread)
-        if not thread_id:
-            continue
-        if not novos_ids:
-            continue
-
-        completo = service.users().threads().get(userId="me", id=thread_id, format="full").execute()
-        mensagens_por_id = {m.get("id"): m for m in (completo.get("messages") or [])}
-        avaliadas = thread.setdefault("mensagens_avaliadas", [])
-
-        for msg_id in novos_ids:
-            if msg_id in avaliadas:
+        try:
+            thread_id, novos_ids = _tem_novas_mensagens(service, thread)
+            if not thread_id:
                 continue
-            msg = mensagens_por_id.get(msg_id)
-            if msg is None:
+            if not novos_ids:
+                continue
+
+            completo = service.users().threads().get(userId="me", id=thread_id, format="full").execute()
+            mensagens_por_id = {m.get("id"): m for m in (completo.get("messages") or [])}
+            avaliadas = thread.setdefault("mensagens_avaliadas", [])
+
+            for msg_id in novos_ids:
+                if msg_id in avaliadas:
+                    continue
+                msg = mensagens_por_id.get(msg_id)
+                if msg is None:
+                    avaliadas.append(msg_id)
+                    continue
                 avaliadas.append(msg_id)
-                continue
-            avaliadas.append(msg_id)
 
-            evidencia = analisar_resposta(msg)
-            if not evidencia:
-                continue
+                evidencia = analisar_resposta(msg)
+                if not evidencia:
+                    continue
 
-            try:
-                enviada_em = data_da_mensagem(msg)
-            except (KeyError, TypeError, ValueError):
-                logger.warning("Mensagem %s sem internalDate válido", msg_id)
-                continue
+                try:
+                    enviada_em = data_da_mensagem(msg)
+                except (KeyError, TypeError, ValueError):
+                    logger.warning("Mensagem %s sem internalDate válido", msg_id)
+                    continue
 
-            if monitorado_ate is not None and enviada_em > monitorado_ate:
-                continue
+                if monitorado_ate is not None and enviada_em > monitorado_ate:
+                    continue
 
-            if melhor is None or enviada_em < melhor[0]:
-                melhor = (enviada_em, evidencia)
+                if melhor is None or enviada_em < melhor[0]:
+                    melhor = (enviada_em, evidencia)
+        except Exception:
+            houve_falha_em_thread = True
+            logger.exception(
+                "Erro ao verificar thread %s do PRL %s",
+                thread.get("thread_id"),
+                doc.get("prl"),
+            )
+            continue
 
     doc["ultima_verificacao_em"] = _iso(agora)
 
@@ -172,6 +182,10 @@ def _verificar_doc(service, doc, agora):
 
     if doc.get("status") == "aguardando_resposta" and prazo is not None and agora >= prazo:
         doc["status"] = "nao_aceito"
+
+    if houve_falha_em_thread:
+        doc["proxima_verificacao_em"] = None
+        return
 
     if monitorado_ate is not None and agora >= monitorado_ate:
         doc["verificacao_final_em"] = _iso(agora)
@@ -200,8 +214,12 @@ def _avaliar_prls(service, store, agora):
             continue
 
         verificados += 1
-        _verificar_doc(service, doc, agora)
-        store.salvar(doc, agora)
+        try:
+            _verificar_doc(service, doc, agora)
+            store.salvar(doc, agora)
+        except Exception:
+            logger.exception("Erro ao avaliar o PRL %s", doc.get("prl"))
+            continue
 
     return verificados
 

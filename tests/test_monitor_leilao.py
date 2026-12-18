@@ -50,6 +50,22 @@ def test_tabela_com_tipo_operacao_diferente_continua_sendo_extraida():
     assert dados["numero_viagem"] == "12345"
 
 
+def test_html_com_quebra_de_linha_ou_tags_no_cabecalho_ainda_e_taskforce():
+    from monitor_leiloes import extrair_dados_spot_leilao
+
+    html = (
+        "<table><tr>"
+        "<th>Viagem</th><th>Número</th><th>Origem</th><th>Destino</th>"
+        "<th>Tipo de <br>operação</th><th>Veículo</th>"
+        "</tr><tr>"
+        "<td>X</td><td>12345</td><td>[A] B</td><td>[C] D</td>"
+        "<td><span>Task</span> <span>Force</span></td><td>TRUCK</td>"
+        "</tr></table>"
+    )
+
+    assert extrair_dados_spot_leilao(html) is None
+
+
 def test_html_sem_tabela_ou_linha_suficiente_retorna_none():
     from monitor_leiloes import extrair_dados_spot_leilao
 

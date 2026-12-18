@@ -133,12 +133,12 @@ def extrair_dados_spot_leilao(corpo_do_email_html):
     if len(linhas) <= 1:
         return None
 
-    cabecalhos = [c.get_text(strip=True) for c in linhas[0].find_all(['th', 'td'])]
+    cabecalhos = [c.get_text(" ", strip=True) for c in linhas[0].find_all(['th', 'td'])]
     celulas = linhas[1].find_all('td')
     if len(celulas) != 6:
         return None
 
-    valores = [c.get_text(strip=True) for c in celulas]
+    valores = [c.get_text(" ", strip=True) for c in celulas]
     if linha_e_task_force(cabecalhos, valores):
         return None
 

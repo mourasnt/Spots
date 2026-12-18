@@ -66,18 +66,34 @@ def _texto_do_payload(payload, mime_type):
     return _decodificar_data(_encontrar_parte(payload, mime_type))
 
 
+def _e_inicio_atribuicao(linhas, indice):
+    primeira = linhas[indice].strip()
+    if not re.match(r"^(em|on)\s+", primeira, re.IGNORECASE):
+        return False
+    bloco = []
+    for i in range(indice, min(indice + 6, len(linhas))):
+        parte = linhas[i].strip()
+        if not parte:
+            break
+        bloco.append(parte)
+        if _RE_ATRIBUICAO_RESPOSTA.match(" ".join(bloco)):
+            return True
+    return False
+
+
 def _remover_citacao_e_assinatura(texto):
     texto = (texto or "").replace("\r\n", "\n").replace("\r", "\n")
     texto = texto.replace("\xa0", " ")
 
+    linhas_originais = texto.split("\n")
     linhas = []
-    for linha in texto.split("\n"):
+    for indice, linha in enumerate(linhas_originais):
         limpa = linha.strip()
         if limpa in ("--", "-- "):
             break
         if limpa.startswith(">"):
             break
-        if _RE_ATRIBUICAO_RESPOSTA.match(limpa):
+        if _e_inicio_atribuicao(linhas_originais, indice):
             break
         if _RE_CABECALHO_ENCAMINHADO.match(limpa):
             break
