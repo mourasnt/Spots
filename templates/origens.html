@@ -2,10 +2,68 @@
 {% block title %}Origens — 3ZX Operations{% endblock %}
 {% block eyebrow %}Configuração{% endblock %}
 {% block page_title %}Origens{% endblock %}
+
+{% block topbar_actions %}
+<span class="dirty-chip" id="origens-dirty" hidden>Alterações não salvas</span>
+<button type="submit" form="origens-form" class="btn btn-primary btn-sm" id="salvar-origens" disabled>
+  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M5 3h11l3 3v15H5z"/>
+    <path d="M8 3v6h8V3M8 21v-7h8v7"/>
+  </svg>
+  Salvar alterações
+</button>
+{% endblock %}
+
 {% block content %}
-<ul>
-  {% for origem in origens %}
-  <li>{{ origem }}</li>
-  {% endfor %}
-</ul>
+<div class="page-header">
+  <div>
+    <p>Defina as origens incluídas no monitoramento de spots regulares. As mudanças só valem depois de salvar.</p>
+  </div>
+</div>
+
+<section class="panel origens-panel" id="origens-app" aria-label="Origens incluídas">
+  <header class="origens-head">
+    <div>
+      <h2 class="panel__title">Origens incluídas</h2>
+      <p class="panel__subtitle">Origens usadas para filtrar notificações de spots regulares.</p>
+    </div>
+    <span class="count-chip" id="origens-count">0 origens</span>
+  </header>
+
+  <div class="origens-add-row">
+    <div class="origens-add-field">
+      <label for="nova-origem" class="sr-only">Nome da nova origem</label>
+      <input class="input" type="text" id="nova-origem" placeholder="Ex.: SoC_SP_São Bernardo do Campo" autocomplete="off">
+    </div>
+    <button type="button" class="btn btn-secondary" id="adicionar-origem">Adicionar origem</button>
+  </div>
+  <p class="field-error" id="origem-erro" role="alert" hidden></p>
+
+  <div class="origens-toolbar">
+    <div class="tf-search origens-search">
+      <label for="buscar-origem" class="sr-only">Buscar nas origens</label>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="6.5"/>
+        <path d="m16 16 4 4"/>
+      </svg>
+      <input class="input" type="search" id="buscar-origem" placeholder="Buscar nas origens" autocomplete="off">
+    </div>
+    <span class="origens-filter-count" id="origens-filter-count" aria-live="polite"></span>
+  </div>
+
+  <ul class="origens-list" id="origens-list"></ul>
+  <div class="empty-state" id="origens-empty" hidden></div>
+
+  <p class="origens-note">As origens são gravadas no Redis e usadas pelo monitor de leilões. Remova um item e use “Desfazer” se precisar.</p>
+</section>
+
+<form method="post" action="{{ url_for('origens') }}" id="origens-form" class="origens-form-hidden">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="origens" id="origens-hidden">
+</form>
+<script id="origens-iniciais" type="application/json">{{ origens|tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/origens.js') }}" defer></script>
 {% endblock %}

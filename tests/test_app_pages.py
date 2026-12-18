@@ -131,6 +131,25 @@ def test_paginas_autenticadas_renderizam_titulos(pagina_app):
     assert b"Origens" in client.get("/origens").data
 
 
+def test_origens_renderiza_nova_ui_e_js(pagina_app):
+    client = pagina_app.app.test_client()
+    _login(client)
+
+    pagina = client.get("/origens").get_data(as_text=True)
+
+    for marcador in (
+        'id="origens-app"',
+        'id="nova-origem"',
+        'id="buscar-origem"',
+        'id="origens-list"',
+        'id="salvar-origens"',
+        'id="origens-form"',
+        "js/origens.js",
+    ):
+        assert marcador in pagina
+    assert "disabled" in pagina
+
+
 def test_post_origens_salva_no_redis_e_renderiza(pagina_app, redis_client):
     client = pagina_app.app.test_client()
     _login(client)
