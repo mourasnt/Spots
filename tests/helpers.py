@@ -67,6 +67,7 @@ def montar_mensagem_gmail(
     recebido_em=None,
     labels=None,
     assunto="Re: [3ZX] Transferência Spot (PRL-4744)",
+    thread_id="thread-1",
 ):
     recebido_em = recebido_em or datetime(2026, 11, 19, 17, 36, tzinfo=timezone.utc)
     headers = [
@@ -94,7 +95,7 @@ def montar_mensagem_gmail(
 
     return {
         "id": msg_id,
-        "threadId": "thread-1",
+        "threadId": thread_id,
         "labelIds": labels if labels is not None else ["INBOX"],
         "internalDate": str(int(recebido_em.timestamp() * 1000)),
         "payload": payload,
