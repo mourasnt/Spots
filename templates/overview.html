@@ -2,10 +2,112 @@
 {% block title %}Visão geral — 3ZX Operations{% endblock %}
 {% block eyebrow %}Operação Shopee{% endblock %}
 {% block page_title %}Visão geral{% endblock %}
+
+{% block topbar_actions %}
+<button type="button" class="btn btn-secondary btn-sm" id="ov-refresh">
+  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M20 11a8 8 0 0 0-14.7-4.3L4 8"/>
+    <path d="M4 4v4h4"/>
+    <path d="M4 13a8 8 0 0 0 14.7 4.3L20 16"/>
+    <path d="M20 20v-4h-4"/>
+  </svg>
+  Atualizar
+</button>
+{% endblock %}
+
 {% block content %}
 <div class="page-header">
   <div>
     <p>Resumo da operação Task Force e do monitor.</p>
   </div>
+  <span class="cell-sub" id="overview-updated" aria-live="polite"></span>
 </div>
+
+<div class="tf-state" id="ov-loading" role="status">
+  <span class="loading-mark" aria-hidden="true"></span>
+  Carregando visão geral…
+</div>
+
+<div class="tf-state tf-state--error" id="ov-error" hidden role="alert">
+  <strong>Não foi possível carregar a visão geral.</strong>
+  <p id="ov-error-detail">Verifique a sessão e tente novamente.</p>
+  <button type="button" class="btn btn-primary btn-sm" id="ov-retry">Tentar novamente</button>
+</div>
+
+<div id="ov-content" hidden>
+  <section class="metric-band" id="overview-kpis" aria-label="Indicadores do Task Force">
+    <article class="metric">
+      <span class="metric__label">Pedidos Task Force</span>
+      <strong class="metric__value" id="ov-total">—</strong>
+      <span class="metric__hint">histórico carregado</span>
+    </article>
+    <article class="metric">
+      <span class="metric__label">Taxa de aceite</span>
+      <strong class="metric__value" id="ov-taxa">—</strong>
+      <span class="metric__hint">dos pedidos encerrados</span>
+    </article>
+    <article class="metric">
+      <span class="metric__label">Aguardando resposta</span>
+      <strong class="metric__value" id="ov-aguardando">—</strong>
+      <span class="metric__hint">dentro da janela de resposta</span>
+    </article>
+    <article class="metric">
+      <span class="metric__label">Último pedido recebido</span>
+      <strong class="metric__value metric__value--date" id="ov-ultimo">—</strong>
+      <span class="metric__hint" id="ov-ultimo-hint">—</span>
+    </article>
+  </section>
+
+  <div class="overview-grid">
+    <section class="panel overview-orders" id="recent-orders" aria-label="Últimos pedidos Task Force">
+      <header class="orders-panel__head">
+        <div>
+          <h2 class="panel__title">Últimos pedidos</h2>
+          <p class="panel__subtitle">Os seis pedidos mais recentes. Abra um para ver a análise completa.</p>
+        </div>
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('taskforce_dashboard') }}">Abrir análise</a>
+      </header>
+      <div id="overview-recent-list" class="recent-list"></div>
+    </section>
+
+    <aside class="panel" id="monitor-panel" aria-label="Monitor e dados">
+      <header class="panel__head">
+        <div>
+          <h2 class="panel__title">Monitor e dados</h2>
+          <p class="panel__subtitle">Estado do processamento agora</p>
+        </div>
+      </header>
+      <div class="panel__body">
+        <dl class="health-list">
+          <div class="health-row">
+            <dt>Redis</dt>
+            <dd id="health-redis"><span class="status-dot" aria-hidden="true"></span>Verificando…</dd>
+          </div>
+          <div class="health-row">
+            <dt>Origens configuradas</dt>
+            <dd id="health-origens">—</dd>
+          </div>
+          <div class="health-row">
+            <dt>Spots regulares processados</dt>
+            <dd id="health-spots">—</dd>
+          </div>
+          <div class="health-row">
+            <dt>Task Force em acompanhamento</dt>
+            <dd id="health-acompanhamento">—</dd>
+          </div>
+          <div class="health-row">
+            <dt>Último scan Task Force</dt>
+            <dd id="health-ultimo-scan">—</dd>
+          </div>
+        </dl>
+        <a class="btn btn-primary btn-block" href="{{ url_for('taskforce_dashboard') }}">Abrir análise Task Force</a>
+      </div>
+    </aside>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/taskforce-core.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/overview.js') }}" defer></script>
 {% endblock %}

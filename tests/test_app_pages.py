@@ -104,6 +104,24 @@ def test_taskforce_renderiza_dashboard_e_scripts(pagina_app):
         assert marcador in pagina
 
 
+def test_visao_geral_renderiza_marcadores_e_overview_js(pagina_app):
+    client = pagina_app.app.test_client()
+    _login(client)
+
+    pagina = client.get("/").get_data(as_text=True)
+
+    for marcador in (
+        'id="overview-kpis"',
+        'id="recent-orders"',
+        'id="monitor-panel"',
+        "js/overview.js",
+        "js/taskforce-core.js",
+        "Últimos pedidos",
+        "Monitor e dados",
+    ):
+        assert marcador in pagina
+
+
 def test_paginas_autenticadas_renderizam_titulos(pagina_app):
     client = pagina_app.app.test_client()
     _login(client)
