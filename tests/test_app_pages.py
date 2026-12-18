@@ -83,6 +83,27 @@ def test_login_redireciona_para_visao_geral(pagina_app):
     assert client.get("/login").headers["Location"].endswith("/")
 
 
+def test_taskforce_renderiza_dashboard_e_scripts(pagina_app):
+    client = pagina_app.app.test_client()
+    _login(client)
+
+    pagina = client.get("/taskforce").get_data(as_text=True)
+
+    for marcador in (
+        'id="kpi-band"',
+        'id="chart-evolution"',
+        'id="chart-status"',
+        'id="chart-routes"',
+        'id="chart-heatmap"',
+        'id="orders-table"',
+        'id="order-drawer"',
+        "js/taskforce-core.js",
+        "js/taskforce.js",
+        "Exportar CSV",
+    ):
+        assert marcador in pagina
+
+
 def test_paginas_autenticadas_renderizam_titulos(pagina_app):
     client = pagina_app.app.test_client()
     _login(client)

@@ -2,10 +2,221 @@
 {% block title %}Task Force — 3ZX Operations{% endblock %}
 {% block eyebrow %}Análise operacional{% endblock %}
 {% block page_title %}Task Force{% endblock %}
+
+{% block topbar_actions %}
+<button type="button" class="btn btn-secondary btn-sm" id="tf-refresh">
+  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M20 11a8 8 0 0 0-14.7-4.3L4 8"/>
+    <path d="M4 4v4h4"/>
+    <path d="M4 13a8 8 0 0 0 14.7 4.3L20 16"/>
+    <path d="M20 20v-4h-4"/>
+  </svg>
+  Atualizar
+</button>
+{% endblock %}
+
 {% block content %}
-<div class="page-header">
-  <div>
-    <p>Pedidos, aceites e rotas dos Spots Task Force.</p>
+<section class="tf-toolbar panel" aria-label="Filtros do dashboard">
+  <div class="tf-toolbar__row">
+    <div class="tf-presets" role="group" aria-label="Período">
+      <button type="button" class="chip-button" data-periodo="7" aria-pressed="false">7 dias</button>
+      <button type="button" class="chip-button" data-periodo="30" aria-pressed="false">30 dias</button>
+      <button type="button" class="chip-button" data-periodo="90" aria-pressed="true">90 dias</button>
+      <button type="button" class="chip-button" data-periodo="tudo" aria-pressed="false">Tudo</button>
+    </div>
+
+    <div class="tf-dates" aria-label="Período personalizado">
+      <div class="compact-field">
+        <label for="tf-de">De</label>
+        <input class="input input-sm" type="date" id="tf-de">
+      </div>
+      <span class="tf-dates__sep" aria-hidden="true">→</span>
+      <div class="compact-field">
+        <label for="tf-ate">Até</label>
+        <input class="input input-sm" type="date" id="tf-ate">
+      </div>
+    </div>
+
+    <div class="tf-segment" role="group" aria-label="Status">
+      <button type="button" class="segment is-active" data-status="todos" aria-pressed="true">Todos</button>
+      <button type="button" class="segment" data-status="aceito" aria-pressed="false">Aceito</button>
+      <button type="button" class="segment" data-status="nao_aceito" aria-pressed="false">Não aceito</button>
+      <button type="button" class="segment" data-status="aguardando_resposta" aria-pressed="false">Aguardando</button>
+    </div>
+
+    <div class="tf-search">
+      <label for="tf-search" class="sr-only">Buscar pedidos</label>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="6.5"/>
+        <path d="m16 16 4 4"/>
+      </svg>
+      <input class="input" type="search" id="tf-search" placeholder="Buscar PRL, rota, origem ou resposta" autocomplete="off">
+    </div>
+
+    <button type="button" class="btn btn-ghost btn-sm" id="tf-clear">Limpar filtros</button>
   </div>
+
+  <div class="tf-toolbar__meta">
+    <span id="tf-result-count" aria-live="polite">Carregando pedidos…</span>
+    <button type="button" class="btn btn-secondary btn-sm" id="tf-export" disabled>Exportar CSV</button>
+  </div>
+</section>
+
+<div class="tf-state" id="tf-loading" role="status">
+  <span class="loading-mark" aria-hidden="true"></span>
+  Carregando pedidos do Task Force…
 </div>
+
+<div class="tf-state tf-state--error" id="tf-error" hidden role="alert">
+  <strong>Não foi possível carregar os pedidos.</strong>
+  <p id="tf-error-detail">Verifique a sessão e tente novamente.</p>
+  <button type="button" class="btn btn-primary btn-sm" id="tf-retry">Tentar novamente</button>
+</div>
+
+<div id="tf-content" hidden>
+  <section class="metric-band" id="kpi-band" aria-label="Indicadores do período">
+    <article class="metric">
+      <span class="metric__label">Pedidos</span>
+      <strong class="metric__value" id="kpi-total">—</strong>
+      <span class="metric__hint" id="kpi-total-delta"></span>
+    </article>
+    <article class="metric">
+      <span class="metric__label">Taxa de aceite</span>
+      <strong class="metric__value" id="kpi-taxa">—</strong>
+      <span class="metric__hint" id="kpi-taxa-delta">dos pedidos encerrados</span>
+    </article>
+    <article class="metric">
+      <span class="metric__label">Aceitos</span>
+      <strong class="metric__value" id="kpi-aceitos">—</strong>
+      <span class="metric__hint">resposta válida da 3ZX</span>
+    </article>
+    <article class="metric">
+      <span class="metric__label">Não aceitos</span>
+      <strong class="metric__value" id="kpi-nao-aceitos">—</strong>
+      <span class="metric__hint">sem resposta no prazo</span>
+    </article>
+    <article class="metric">
+      <span class="metric__label">Aguardando</span>
+      <strong class="metric__value" id="kpi-aguardando">—</strong>
+      <span class="metric__hint">dentro da janela de resposta</span>
+    </article>
+    <article class="metric">
+      <span class="metric__label">Tempo médio de resposta</span>
+      <strong class="metric__value" id="kpi-tempo">—</strong>
+      <span class="metric__hint">pedidos aceitos</span>
+    </article>
+  </section>
+
+  <section class="dashboard-grid" aria-label="Gráficos do Task Force">
+    <article class="panel chart-card chart-card--wide">
+      <header class="panel__head">
+        <div>
+          <h2 class="panel__title">Evolução dos pedidos</h2>
+          <p class="panel__subtitle" id="evolution-subtitle">Pedidos por período</p>
+        </div>
+        <div id="evolution-legend" class="chart-legend" aria-label="Legenda"></div>
+      </header>
+      <div class="panel__body">
+        <div id="chart-evolution" class="chart" role="img" aria-label="Gráfico de barras empilhadas com a evolução dos pedidos"></div>
+        <details class="chart-table-details">
+          <summary>Ver dados em tabela</summary>
+          <div id="evolution-table"></div>
+        </details>
+      </div>
+    </article>
+
+    <article class="panel chart-card chart-card--status">
+      <header class="panel__head">
+        <div>
+          <h2 class="panel__title">Composição por status</h2>
+          <p class="panel__subtitle">Distribuição dos pedidos no recorte</p>
+        </div>
+      </header>
+      <div class="panel__body">
+        <div id="chart-status" class="chart chart--donut" role="img" aria-label="Gráfico de rosca com a composição por status"></div>
+      </div>
+    </article>
+
+    <article class="panel chart-card chart-card--routes">
+      <header class="panel__head">
+        <div>
+          <h2 class="panel__title">Rotas em destaque</h2>
+          <p class="panel__subtitle">Clique em uma rota para filtrar a tabela</p>
+        </div>
+      </header>
+      <div class="panel__body">
+        <div id="chart-routes" class="ranking"></div>
+      </div>
+    </article>
+
+    <article class="panel chart-card chart-card--heatmap">
+      <header class="panel__head">
+        <div>
+          <h2 class="panel__title">Ritmo da operação</h2>
+          <p class="panel__subtitle">Quando os pedidos chegam · horário de São Paulo</p>
+        </div>
+      </header>
+      <div class="panel__body">
+        <div id="chart-heatmap" class="heatmap"></div>
+      </div>
+    </article>
+  </section>
+
+  <section class="panel orders-panel" aria-label="Pedidos recebidos">
+    <header class="orders-panel__head">
+      <div>
+        <h2 class="panel__title">Pedidos recebidos</h2>
+        <p class="panel__subtitle">Clique em uma linha para abrir os detalhes, rotas e evidência da resposta.</p>
+      </div>
+    </header>
+    <div class="table-wrap" id="orders-table-wrap">
+      <table class="data-table" id="orders-table">
+        <thead>
+          <tr>
+            <th scope="col" data-sort-th="prl"><button type="button" class="sort-button" data-sort="prl">PRL</button></th>
+            <th scope="col" data-sort-th="status"><button type="button" class="sort-button" data-sort="status">Status</button></th>
+            <th scope="col" data-sort-th="recebido_em"><button type="button" class="sort-button" data-sort="recebido_em">Recebido</button></th>
+            <th scope="col">Corredor(es)</th>
+            <th scope="col">Resposta</th>
+            <th scope="col">Prazo</th>
+          </tr>
+        </thead>
+        <tbody id="orders-tbody"></tbody>
+      </table>
+    </div>
+    <footer class="table-footer">
+      <span id="orders-page-info" aria-live="polite"></span>
+      <div class="pager">
+        <button type="button" class="icon-button pager__button" id="orders-prev" aria-label="Página anterior" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>
+        </button>
+        <button type="button" class="icon-button pager__button" id="orders-next" aria-label="Próxima página" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg>
+        </button>
+      </div>
+    </footer>
+  </section>
+</div>
+
+<div class="drawer" id="order-drawer" hidden>
+  <div class="drawer__backdrop" data-drawer-close></div>
+  <aside class="drawer__panel" role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabindex="-1">
+    <header class="drawer__head">
+      <div>
+        <p class="eyebrow">Detalhe do pedido</p>
+        <h2 id="drawer-title">—</h2>
+        <div id="drawer-status" class="drawer__status"></div>
+      </div>
+      <button type="button" class="icon-button" data-drawer-close aria-label="Fechar detalhe" data-drawer-initial-focus>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <div class="drawer__body" id="drawer-body"></div>
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/taskforce-core.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/taskforce.js') }}" defer></script>
 {% endblock %}
