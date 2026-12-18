@@ -6,6 +6,7 @@ import os
 import redis
 from datetime import datetime
 from taskforce.api import criar_blueprint_taskforce
+from taskforce.store import TaskForceStore
 
 # Carrega variáveis de ambiente
 load_dotenv()
@@ -70,11 +71,24 @@ def save_origens(origens):
         print(f"Erro ao salvar no Redis: {e}")
         return False, 0
 
+
+def _contar_taskforce_em_acompanhamento(store):
+    """PRLs ainda sob verificação: aguardando ou não aceitos sem verificação final."""
+    total = 0
+    for doc in store.listar():
+        status = doc.get('status')
+        if status == 'aguardando_resposta':
+            total += 1
+        elif status == 'nao_aceito' and not doc.get('verificacao_final_em'):
+            total += 1
+    return total
+
+
 # Rota de login
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     if current_user.is_authenticated:
-        return redirect(url_for('config_origens'))
+        return redirect(url_for('overview'))
     
     if request.method == 'POST':
         username = request.form.get('username', '')
@@ -88,7 +102,7 @@ def login():
             login_user(user)
             flash('Login realizado com sucesso!', 'success')
             next_page = request.args.get('next')
-            return redirect(next_page if next_page else url_for('config_origens'))
+            return redirect(next_page if next_page else url_for('overview'))
         else:
             flash('Usuário ou senha incorretos.', 'error')
     
@@ -101,10 +115,20 @@ def logout():
     flash('Logout realizado com sucesso.', 'success')
     return redirect(url_for('login'))
 
-@app.route('/', methods=['GET', 'POST'])
+@app.route('/')
 @login_required
-def config_origens():
-    origens = load_origens()
+def overview():
+    return render_template('overview.html')
+
+@app.route('/taskforce')
+@login_required
+def taskforce_dashboard():
+    return render_template('taskforce.html')
+
+@app.route('/origens', methods=['GET', 'POST'])
+@login_required
+def origens():
+    lista_origens = load_origens()
     if request.method == 'POST':
         novas_origens = request.form.get('origens', '')
         lista = [o.strip() for o in novas_origens.split('\n') if o.strip()]
@@ -115,9 +139,9 @@ def config_origens():
         else:
             flash('Erro ao salvar a lista de origens.', 'error')
         
-        return redirect(url_for('config_origens'))
+        return redirect(url_for('origens'))
     
-    return render_template('config.html', origens=origens)
+    return render_template('origens.html', origens=lista_origens)
 
 # API Endpoints
 @app.route('/api/origens', methods=['GET'])
@@ -169,6 +193,9 @@ def api_status():
         redis_status = redis_client.ping()
         origens = load_origens()
         processed_count = redis_client.scard('spots:processed_emails')
+        store = TaskForceStore(redis_client)
+        taskforce_acompanhamento = _contar_taskforce_em_acompanhamento(store)
+        ultimo_scan = store.obter_ultimo_scan()
         
         return jsonify({
             'success': True,
@@ -176,7 +203,9 @@ def api_status():
             'redis_connected': redis_status,
             'origens_count': len(origens),
             'emails_processed': processed_count,
-            'user': current_user.id if current_user.is_authenticated else None
+            'user': current_user.id if current_user.is_authenticated else None,
+            'taskforce_em_acompanhamento': taskforce_acompanhamento,
+            'taskforce_ultimo_scan': ultimo_scan.isoformat() if ultimo_scan else None,
         })
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500

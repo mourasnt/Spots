@@ -218,4 +218,4 @@ def test_app_real_registra_rota_taskforce():
     import app as app_module
 
     rotas = {rule.rule for rule in app_module.app.url_map.iter_rules()}
-    assert "/api/taskforce" in rotas
+    assert {"/api/taskforce", "/", "/taskforce", "/origens"} <= rotas

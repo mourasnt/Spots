@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Origens — 3ZX Operations{% endblock %}
+{% block content %}
+<h1>Origens</h1>
+<ul>
+  {% for origem in origens %}
+  <li>{{ origem }}</li>
+  {% endfor %}
+</ul>
+{% endblock %}
