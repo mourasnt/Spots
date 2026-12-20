@@ -53,12 +53,14 @@
       <input class="input" type="search" id="tf-search" placeholder="Buscar PRL, rota, origem ou resposta" autocomplete="off">
     </div>
 
-    <button type="button" class="btn btn-ghost btn-sm" id="tf-clear">Limpar filtros</button>
   </div>
 
   <div class="tf-toolbar__meta">
     <span id="tf-result-count" aria-live="polite">Carregando pedidos…</span>
-    <button type="button" class="btn btn-secondary btn-sm" id="tf-export" disabled>Exportar CSV</button>
+    <div class="tf-toolbar__actions">
+      <button type="button" class="btn btn-ghost btn-sm" id="tf-clear">Limpar filtros</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="tf-export" disabled>Exportar CSV</button>
+    </div>
   </div>
 </section>
 

@@ -129,19 +129,16 @@
     lastFocusedBeforeDrawer = document.activeElement;
     drawer.hidden = false;
     document.body.classList.add("drawer-open");
-    requestAnimationFrame(function () {
-      drawer.classList.add("is-open");
-    });
+    void drawer.offsetWidth;
+    drawer.classList.add("is-open");
     const panel = drawer.querySelector(".drawer__panel") || drawer;
     const focusTarget =
       drawer.querySelector("[data-drawer-initial-focus]") ||
       panel.querySelector("button, [href], input, select, textarea, [tabindex]") ||
       panel;
-    setTimeout(function () {
-      if (focusTarget && typeof focusTarget.focus === "function") {
-        focusTarget.focus();
-      }
-    }, 30);
+    if (focusTarget && typeof focusTarget.focus === "function") {
+      focusTarget.focus();
+    }
   }
 
   function closeDrawer(drawerId) {
@@ -156,11 +153,19 @@
       }
       lastFocusedBeforeDrawer = null;
     };
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       finish();
-    } else {
-      setTimeout(finish, 180);
+      return;
     }
+    let finalizado = false;
+    const concluir = function () {
+      if (finalizado) return;
+      finalizado = true;
+      drawer.removeEventListener("transitionend", concluir);
+      finish();
+    };
+    drawer.addEventListener("transitionend", concluir);
+    setTimeout(concluir, 240);
   }
 
   function trapFocus(event, drawer) {
@@ -298,7 +303,9 @@
     dot.className = online ? "status-dot is-online" : "status-dot is-offline";
     label.textContent = online ? "Monitor online" : "Redis desconectado";
     if (detail) {
-      detail.textContent = `${formatNumber(data.origens_count || 0)} origem(ns) · ${formatNumber(data.emails_processed || 0)} spot(s)`;
+      const origens = Number(data.origens_count || 0);
+      const spots = Number(data.emails_processed || 0);
+      detail.textContent = `${formatNumber(origens)} ${origens === 1 ? "origem" : "origens"} · ${formatNumber(spots)} ${spots === 1 ? "spot" : "spots"}`;
     }
     if (scan) {
       scan.textContent = data.taskforce_ultimo_scan

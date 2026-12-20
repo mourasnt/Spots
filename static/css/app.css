@@ -1411,6 +1411,13 @@ textarea.input {
   font-size: 12.5px;
 }
 
+.tf-toolbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .metric-band {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
