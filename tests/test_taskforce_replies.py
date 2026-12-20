@@ -135,6 +135,30 @@ def test_remetente_automatico_nao_conta_como_resposta():
         assert analisar_resposta(msg) is None
 
 
+def test_multipart_so_com_chip_de_mencao_nao_conta():
+    msg = montar_mensagem_gmail(
+        texto="+Operação 3ZX <Operacao@3zx.com.br>\r\n\r\nEm qui., 24 de set. de 2026 às 14:46, Ykaro escreveu:\r\n> Prezados",
+        html=(
+            '<div dir="ltr"><a class="gmail_plusreply" href="mailto:Operacao@3zx.com.br">+Operação 3ZX</a><br></div>'
+            '<div class="gmail_quote">Prezados, solicitamos...</div>'
+        ),
+    )
+
+    assert analisar_resposta(msg) is None
+
+
+def test_multipart_prioriza_conteudo_proprio_do_html():
+    msg = montar_mensagem_gmail(
+        texto="+Operação 3ZX <Operacao@3zx.com.br>\r\n\r\nEm qui., 24 de set. de 2026, Ykaro escreveu:\r\n> Prezados",
+        html='<div>OK, iremos atender.</div><div class="gmail_quote">Prezados, solicitamos...</div>',
+    )
+
+    evidencia = analisar_resposta(msg)
+
+    assert evidencia is not None
+    assert evidencia["trecho"] == "OK, iremos atender."
+
+
 def test_corpo_so_com_chip_de_mencao_do_gmail_nao_conta():
     html = "<div><a class='gmail_plusreply' href='mailto:Operacao@3zx.com.br'>+Operação 3ZX</a><br></div>"
     msg = montar_mensagem_gmail(html=html)

@@ -145,10 +145,11 @@ def analisar_resposta(msg):
         return None
 
     payload = msg.get("payload") or {}
-    texto_plano = _limpar_texto_plano(_texto_do_payload(payload, "text/plain"))
-    texto = texto_plano
-    if not texto:
-        texto = _limpar_html(extrair_html_do_payload(payload) or "")
+    html = extrair_html_do_payload(payload)
+    if html:
+        texto = _limpar_html(html)
+    else:
+        texto = _limpar_texto_plano(_texto_do_payload(payload, "text/plain"))
     if not texto:
         return None
 
