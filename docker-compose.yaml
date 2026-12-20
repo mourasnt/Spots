@@ -24,14 +24,14 @@ services:
     depends_on:
       - spots_redis
     environment:
-      SECRET_KEY: ${SECRET_KEY:-VHovuUGvuovY8vUHv088yv0v80Vhougv97TV07g}
+      SECRET_KEY: ${SECRET_KEY:?Defina SECRET_KEY no .env da stack}
       FLASK_DEBUG: ${FLASK_DEBUG:-False}
       FLASK_HOST: "0.0.0.0"
       FLASK_PORT: "5000"
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Defina ADMIN_PASSWORD no .env da stack}
       # Aponta para o Redis local deste docker-compose
-      REDIS_URL: ${REDIS_URL}
+      REDIS_URL: ${REDIS_URL:-redis://spots_redis:6379/0}
     networks:
       - spots-net
 
@@ -44,8 +44,10 @@ services:
     depends_on:
       - spots_redis
     environment:
-      REDIS_URL: ${REDIS_URL}
-      EVOLUTION_API_URL: ${EVOLUTION_API_URL}
+      REDIS_URL: ${REDIS_URL:-redis://spots_redis:6379/0}
+      EVOLUTION_API_URL: ${EVOLUTION_API_URL:-http://evolution-api:8080}
+      EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-Interno}
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:?Defina EVOLUTION_API_KEY no .env da stack}
     volumes:
       - ./credentials.json:/app/credentials.json:ro
       - ./credentials_sheets.json:/app/credentials_sheets.json:ro

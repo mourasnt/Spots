@@ -47,8 +47,8 @@ SHEETS_SCOPES = [
 # --- Configurações Evolution API (WhatsApp) ---
 # Aqui você pode usar uma variável de ambiente para apontar para a máquina onde a Evolution está rodando
 EVOLUTION_API_URL = os.getenv("EVOLUTION_API_URL", "http://COLOQUE_O_IP_DA_EVOLUTION_AQUI:8080")
-EVOLUTION_INSTANCE = "Spots"
-EVOLUTION_API_KEY = "Senh@Segura123"
+EVOLUTION_INSTANCE = os.getenv("EVOLUTION_INSTANCE", "Interno")
+EVOLUTION_API_KEY = os.getenv("EVOLUTION_API_KEY", "")
 DESTINATION_NUMBER = "120363421560093254@g.us"
 
 # --- Filtros de E-mail ---
@@ -208,6 +208,9 @@ def obter_dimensionamento():
         return None
 
 def envia_mensagem(mensagem):
+    if not EVOLUTION_API_KEY:
+        print("❌ EVOLUTION_API_KEY não configurada; mensagem não enviada.")
+        return
     url_endpoint = f"{EVOLUTION_API_URL}/message/sendText/{EVOLUTION_INSTANCE}"
     payload = {
         "number": DESTINATION_NUMBER,

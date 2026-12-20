@@ -45,12 +45,21 @@ Sistema para monitoramento de emails de leilão da Shopee com notificações via
    http://seu-servidor:5000
    ```
 
-### 🔐 Credenciais Padrão
+### 🔐 Variáveis de ambiente (.env)
 
-- **Usuário:** admin
-- **Senha:** admin123
+Copie `.env.example` para `.env` (ou preencha as variáveis na stack do Portainer) e ajuste:
 
-⚠️ **IMPORTANTE:** Altere as credenciais no arquivo `.env` antes de usar em produção!
+| Variável | Obrigatória | Descrição |
+| --- | --- | --- |
+| `SECRET_KEY` | Sim | Chave de sessão do Flask (longa e aleatória) |
+| `ADMIN_USERNAME` | Não (padrão `admin`) | Usuário do painel |
+| `ADMIN_PASSWORD` | Sim | Senha do painel; sem ela o login fica bloqueado |
+| `REDIS_URL` | Não (padrão `redis://spots_redis:6379/0`) | Conexão com o Redis |
+| `EVOLUTION_API_URL` | Não (padrão `http://evolution-api:8080`) | URL da Evolution API |
+| `EVOLUTION_INSTANCE` | Não (padrão `Interno`) | Instância do WhatsApp na Evolution |
+| `EVOLUTION_API_KEY` | Sim | Apikey global da Evolution; nunca versione este valor |
+
+⚠️ **IMPORTANTE:** nenhum segredo fica no código. Se uma chave já foi versionada antes, rotacione-a na Evolution.
 
 ## 📦 Estrutura de Volumes
 
