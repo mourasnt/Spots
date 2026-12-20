@@ -12,7 +12,7 @@ from taskforce.store import TaskForceStore
 load_dotenv()
 
 app = Flask(__name__)
-app.secret_key = os.getenv('SECRET_KEY', 'dev-secret-key-change-in-production')
+app.secret_key = os.getenv('SECRET_KEY') or os.urandom(32).hex()
 app.config['WTF_CSRF_ENABLED'] = True
 csrf = CSRFProtect(app)
 
@@ -101,9 +101,9 @@ def login():
         password = request.form.get('password', '')
         
         valid_username = os.getenv('ADMIN_USERNAME', 'admin')
-        valid_password = os.getenv('ADMIN_PASSWORD', 'admin123')
+        valid_password = os.getenv('ADMIN_PASSWORD', '')
         
-        if username == valid_username and password == valid_password:
+        if valid_password and username == valid_username and password == valid_password:
             user = User(username)
             login_user(user)
             flash('Login realizado com sucesso!', 'success')
