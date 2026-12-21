@@ -39,6 +39,13 @@ def test_login_renderiza_novo_design_com_assets_locais(pagina_app):
     assert "fonts.googleapis" not in pagina
     assert "fonts.gstatic" not in pagina
     assert 'id="toggle-password"' in pagina
+    assert "<title>Entrar — 3ZX</title>" in pagina
+    assert "3ZX" in pagina
+    assert "3ZX Operations" not in pagina
+    assert 'class="login-brand"' not in pagina
+    assert "login-corridor" not in pagina
+    assert "login-chips" not in pagina
+    assert "Operação Shopee em um só lugar" not in pagina
     assert "3ZX" in pagina
     assert "3ZX Operations" not in pagina
     assert 'class="login-brand"' not in pagina
