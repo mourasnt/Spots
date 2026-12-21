@@ -133,15 +133,39 @@
     return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
   }
 
-  function valorRota(rota) {
-    if (!rota || typeof rota !== "object") return null;
-    const valor = rota.valor_spot;
-    if (typeof valor === "number") return Number.isFinite(valor) ? valor : null;
-    if (typeof valor === "string" && valor.trim() !== "") {
-      const parsed = Number(valor);
+  function numeroCampo(value) {
+    if (typeof value === "number") return Number.isFinite(value) ? value : null;
+    if (typeof value === "string" && value.trim() !== "") {
+      const parsed = Number(value);
       return Number.isFinite(parsed) ? parsed : null;
     }
     return null;
+  }
+
+  function valorRota(rota) {
+    if (!rota || typeof rota !== "object") return null;
+    return numeroCampo(rota.valor_spot);
+  }
+
+  function custoRota(rota) {
+    if (!rota || typeof rota !== "object") return null;
+    return numeroCampo(rota.custo_motorista);
+  }
+
+  function margemRota(rota) {
+    if (!rota || typeof rota !== "object") return null;
+    return numeroCampo(rota.margem_spot);
+  }
+
+  function contarMargensNegativas(docs) {
+    let total = 0;
+    for (const doc of docs || []) {
+      for (const rota of doc.rotas || []) {
+        const margem = margemRota(rota);
+        if (margem != null && margem < 0) total += 1;
+      }
+    }
+    return total;
   }
 
   function valorPedido(doc) {
@@ -164,21 +188,53 @@
     let valorAceito = 0;
     let valorNaoAceito = 0;
     let valorAguardando = 0;
+    let custoTotal = 0;
+    let custoAceito = 0;
+    let custoNaoAceito = 0;
+    let custoAguardando = 0;
+    let margemTotal = 0;
+    let margemAceita = 0;
+    let margemNaoAceita = 0;
+    let margemAguardando = 0;
+    let receitaComMargem = 0;
+    let rotasComMargem = 0;
 
     for (const doc of docs || []) {
       for (const rota of doc.rotas || []) {
         totalRotas += 1;
         const valor = valorRota(rota);
-        if (valor == null) continue;
-        rotasComValor += 1;
-        valorTotal += valor;
-        if (doc.status === "aceito") valorAceito += valor;
-        else if (doc.status === "nao_aceito") valorNaoAceito += valor;
-        else if (doc.status === "aguardando_resposta") valorAguardando += valor;
+        if (valor != null) {
+          rotasComValor += 1;
+          valorTotal += valor;
+          if (doc.status === "aceito") valorAceito += valor;
+          else if (doc.status === "nao_aceito") valorNaoAceito += valor;
+          else if (doc.status === "aguardando_resposta") valorAguardando += valor;
+        }
+
+        const custo = custoRota(rota);
+        if (custo != null) {
+          custoTotal += custo;
+          if (doc.status === "aceito") custoAceito += custo;
+          else if (doc.status === "nao_aceito") custoNaoAceito += custo;
+          else if (doc.status === "aguardando_resposta") custoAguardando += custo;
+        }
+
+        const margem = margemRota(rota);
+        if (margem != null) {
+          rotasComMargem += 1;
+          margemTotal += margem;
+          if (valor != null) receitaComMargem += valor;
+          if (doc.status === "aceito") margemAceita += margem;
+          else if (doc.status === "nao_aceito") margemNaoAceita += margem;
+          else if (doc.status === "aguardando_resposta") margemAguardando += margem;
+        }
       }
     }
 
     valorTotal = roundMoney(valorTotal);
+    custoTotal = roundMoney(custoTotal);
+    margemTotal = roundMoney(margemTotal);
+    receitaComMargem = roundMoney(receitaComMargem);
     return {
       totalRotas: totalRotas,
       rotasComValor: rotasComValor,
@@ -188,6 +244,20 @@
       valorAguardando: roundMoney(valorAguardando),
       cobertura: totalRotas > 0 ? rotasComValor / totalRotas : null,
       mediaPorSpot: rotasComValor > 0 ? roundMoney(valorTotal / rotasComValor) : null,
+      custoTotal: custoTotal,
+      custoAceito: roundMoney(custoAceito),
+      custoNaoAceito: roundMoney(custoNaoAceito),
+      custoAguardando: roundMoney(custoAguardando),
+      margemTotal: margemTotal,
+      margemAceita: roundMoney(margemAceita),
+      margemNaoAceita: roundMoney(margemNaoAceita),
+      margemAguardando: roundMoney(margemAguardando),
+      receitaComMargem: receitaComMargem,
+      margemPercentual:
+        receitaComMargem > 0 ? roundMoney((margemTotal / receitaComMargem) * 100) : null,
+      rotasComMargem: rotasComMargem,
+      mediaMargemPorSpot:
+        rotasComMargem > 0 ? roundMoney(margemTotal / rotasComMargem) : null,
     };
   }
 
@@ -308,6 +378,99 @@
       bucket.total = roundMoney(bucket.total);
     }
     return buckets;
+  }
+
+  function normalizarMetrica(metrica) {
+    return metrica === "receita" || metrica === "custo" || metrica === "margem"
+      ? metrica
+      : "pedidos";
+  }
+
+  function valorMetricaRota(rota, metrica) {
+    if (metrica === "receita") return valorRota(rota);
+    if (metrica === "custo") return custoRota(rota);
+    if (metrica === "margem") {
+      const margem = margemRota(rota);
+      return margem != null && margem >= 0 ? margem : null;
+    }
+    return null;
+  }
+
+  function agruparSerieMetrica(docs, granularidade, metrica) {
+    const modo = normalizarMetrica(metrica);
+    const porSemana = granularidade === "semana";
+    const mapa = new Map();
+
+    for (const doc of docs || []) {
+      const dia = localDateKey(doc.recebido_em);
+      if (!dia) continue;
+      const chave = porSemana ? semanaChave(dia) : dia;
+      let bucket = mapa.get(chave);
+      if (!bucket) {
+        bucket = {
+          chave: chave,
+          rotulo: rotuloDia(chave),
+          aceito: 0,
+          naoAceito: 0,
+          aguardando: 0,
+          total: 0,
+        };
+        mapa.set(chave, bucket);
+      }
+
+      if (modo === "pedidos") {
+        if (doc.status === "aceito") bucket.aceito += 1;
+        else if (doc.status === "nao_aceito") bucket.naoAceito += 1;
+        else if (doc.status === "aguardando_resposta") bucket.aguardando += 1;
+        bucket.total = bucket.aceito + bucket.naoAceito + bucket.aguardando;
+        continue;
+      }
+
+      for (const rota of doc.rotas || []) {
+        const valor = valorMetricaRota(rota, modo);
+        if (valor == null) continue;
+        bucket.total += valor;
+        if (doc.status === "aceito") bucket.aceito += valor;
+        else if (doc.status === "nao_aceito") bucket.naoAceito += valor;
+        else if (doc.status === "aguardando_resposta") bucket.aguardando += valor;
+      }
+    }
+
+    const buckets = Array.from(mapa.values()).sort((a, b) => a.chave.localeCompare(b.chave));
+    if (modo !== "pedidos") {
+      for (const bucket of buckets) {
+        bucket.aceito = roundMoney(bucket.aceito);
+        bucket.naoAceito = roundMoney(bucket.naoAceito);
+        bucket.aguardando = roundMoney(bucket.aguardando);
+        bucket.total = roundMoney(bucket.total);
+      }
+    }
+    return buckets;
+  }
+
+  function distribuicaoStatus(docs, metrica) {
+    const modo = normalizarMetrica(metrica);
+    const valores = { aceito: 0, nao_aceito: 0, aguardando_resposta: 0 };
+
+    for (const doc of docs || []) {
+      const status = doc.status;
+      if (modo === "pedidos") {
+        if (Object.prototype.hasOwnProperty.call(valores, status)) valores[status] += 1;
+        continue;
+      }
+      if (!Object.prototype.hasOwnProperty.call(valores, status)) continue;
+      for (const rota of doc.rotas || []) {
+        const valor = valorMetricaRota(rota, modo);
+        if (valor == null) continue;
+        valores[status] += valor;
+      }
+    }
+
+    if (modo !== "pedidos") {
+      for (const status of Object.keys(valores)) valores[status] = roundMoney(valores[status]);
+    }
+    const total = roundMoney(valores.aceito + valores.nao_aceito + valores.aguardando_resposta);
+    return { total: total, valores: valores };
   }
 
   function rankingRotas(docs, limite) {
@@ -568,12 +731,17 @@
     normalizarTexto: normalizarTexto,
     canonicalPrl: canonicalPrl,
     valorRota: valorRota,
+    custoRota: custoRota,
+    margemRota: margemRota,
+    contarMargensNegativas: contarMargensNegativas,
     valorPedido: valorPedido,
     resumirValores: resumirValores,
     filtrarPedidos: filtrarPedidos,
     resumir: resumir,
     agruparSerie: agruparSerie,
     agruparSerieValores: agruparSerieValores,
+    agruparSerieMetrica: agruparSerieMetrica,
+    distribuicaoStatus: distribuicaoStatus,
     rankingRotas: rankingRotas,
     rankingRotasValores: rankingRotasValores,
     matrizRitmo: matrizRitmo,

@@ -306,6 +306,18 @@ test("resumirValores agrega total, status, cobertura e média por spot", () => {
     valorAguardando: 0,
     cobertura: null,
     mediaPorSpot: null,
+    custoTotal: 0,
+    custoAceito: 0,
+    custoNaoAceito: 0,
+    custoAguardando: 0,
+    margemTotal: 0,
+    margemAceita: 0,
+    margemNaoAceita: 0,
+    margemAguardando: 0,
+    receitaComMargem: 0,
+    margemPercentual: null,
+    rotasComMargem: 0,
+    mediaMargemPorSpot: null,
   });
 });
 
@@ -397,4 +409,245 @@ test("paraCsv adiciona valor numérico do spot e fonte preservando as colunas at
   assert.match(linhas[1], /,1100\.00,Faixa de KM$/);
   assert.match(linhas[2], /,850\.50,E-mail$/);
   assert.match(linhas[3], /,,$/);
+});
+
+function rotaFinanceira(nome, jira, valor, custo, margem) {
+  return {
+    ...rotaComValor(nome, "ORIGEM", "DESTINO", jira, valor),
+    custo_motorista: custo,
+    margem_spot: margem,
+    margem_spot_percentual:
+      valor != null && valor > 0 && margem != null ? (margem / valor) * 100 : null,
+  };
+}
+
+test("custoRota e margemRota aceitam números e strings e rejeitam inválidos", () => {
+  assert.equal(core.custoRota({ custo_motorista: 800 }), 800);
+  assert.equal(core.custoRota({ custo_motorista: "800.5" }), 800.5);
+  assert.equal(core.custoRota({ custo_motorista: null }), null);
+  assert.equal(core.custoRota({ custo_motorista: "" }), null);
+  assert.equal(core.custoRota({ custo_motorista: "abc" }), null);
+  assert.equal(core.custoRota({ custo_motorista: true }), null);
+  assert.equal(core.custoRota(null), null);
+
+  assert.equal(core.margemRota({ margem_spot: -200 }), -200);
+  assert.equal(core.margemRota({ margem_spot: 0 }), 0);
+  assert.equal(core.margemRota({ margem_spot: "-300.5" }), -300.5);
+  assert.equal(core.margemRota({ margem_spot: "" }), null);
+  assert.equal(core.margemRota({ margem_spot: "abc" }), null);
+  assert.equal(core.margemRota({ margem_spot: false }), null);
+  assert.equal(core.margemRota({}), null);
+});
+
+test("contarMargensNegativas conta apenas rotas com margem menor que zero", () => {
+  const docs = [
+    doc("PRL-1", "nao_aceito", "2026-12-10T10:00:00Z", {
+      rotas: [
+        rotaFinanceira("R1", "PRL-1", 300, 500, -200),
+        rotaFinanceira("R2", "PRL-1", 100, 80, 20),
+        rotaFinanceira("R3", "PRL-1", 100, 100, 0),
+        rotaFinanceira("R4", "PRL-1", 100, null, null),
+      ],
+    }),
+    doc("PRL-2", "aceito", "2026-12-11T10:00:00Z", {
+      rotas: [rotaFinanceira("R5", "PRL-2", 100, 250, -150)],
+    }),
+  ];
+
+  assert.equal(core.contarMargensNegativas(docs), 2);
+  assert.equal(core.contarMargensNegativas([]), 0);
+});
+
+test("resumirValores agrega custo, margem, receita com margem e percentual", () => {
+  const docs = [
+    doc("PRL-1", "aceito", "2026-12-10T10:00:00Z", {
+      rotas: [
+        rotaFinanceira("R1", "PRL-1", 1000, 800, 200),
+        rotaFinanceira("R2", "PRL-1", 500, null, null),
+        rotaFinanceira("R3", "PRL-1", null, null, null),
+      ],
+    }),
+    doc("PRL-2", "nao_aceito", "2026-12-11T10:00:00Z", {
+      rotas: [rotaFinanceira("R4", "PRL-2", 600, 500, 100)],
+    }),
+    doc("PRL-3", "aguardando_resposta", "2026-12-12T10:00:00Z", {
+      rotas: [rotaFinanceira("R5", "PRL-3", 400, 300, 100)],
+    }),
+  ];
+
+  const resumo = core.resumirValores(docs);
+
+  assert.equal(resumo.totalRotas, 5);
+  assert.equal(resumo.rotasComValor, 4);
+  assert.equal(resumo.rotasComMargem, 3);
+  assert.equal(resumo.valorTotal, 2500);
+  assert.equal(resumo.valorAceito, 1500);
+  assert.equal(resumo.valorNaoAceito, 600);
+  assert.equal(resumo.valorAguardando, 400);
+  assert.equal(resumo.cobertura, 0.8);
+  assert.equal(resumo.mediaPorSpot, 625);
+  assert.equal(resumo.custoTotal, 1600);
+  assert.equal(resumo.custoAceito, 800);
+  assert.equal(resumo.custoNaoAceito, 500);
+  assert.equal(resumo.custoAguardando, 300);
+  assert.equal(resumo.margemTotal, 400);
+  assert.equal(resumo.margemAceita, 200);
+  assert.equal(resumo.margemNaoAceita, 100);
+  assert.equal(resumo.margemAguardando, 100);
+  assert.equal(resumo.receitaComMargem, 2000);
+  assert.equal(resumo.margemPercentual, 20);
+  assert.equal(resumo.mediaMargemPorSpot, 133.33);
+
+  assert.deepEqual(core.resumirValores([]), {
+    totalRotas: 0,
+    rotasComValor: 0,
+    valorTotal: 0,
+    valorAceito: 0,
+    valorNaoAceito: 0,
+    valorAguardando: 0,
+    cobertura: null,
+    mediaPorSpot: null,
+    custoTotal: 0,
+    custoAceito: 0,
+    custoNaoAceito: 0,
+    custoAguardando: 0,
+    margemTotal: 0,
+    margemAceita: 0,
+    margemNaoAceita: 0,
+    margemAguardando: 0,
+    receitaComMargem: 0,
+    margemPercentual: null,
+    rotasComMargem: 0,
+    mediaMargemPorSpot: null,
+  });
+});
+
+test("resumirValores mantém margem negativa nos totais e percentuais", () => {
+  const docs = [
+    doc("PRL-1", "nao_aceito", "2026-12-10T10:00:00Z", {
+      rotas: [
+        rotaFinanceira("R1", "PRL-1", 300, 500, -200),
+        rotaFinanceira("R2", "PRL-1", 100, 80, 20),
+      ],
+    }),
+  ];
+
+  const resumo = core.resumirValores(docs);
+
+  assert.equal(resumo.margemTotal, -180);
+  assert.equal(resumo.margemNaoAceita, -180);
+  assert.equal(resumo.receitaComMargem, 400);
+  assert.equal(resumo.margemPercentual, -45);
+  assert.equal(resumo.mediaMargemPorSpot, -90);
+  assert.equal(core.contarMargensNegativas(docs), 1);
+});
+
+test("agruparSerieMetrica agrega pedidos, receita, custo e margem por data de SP", () => {
+  const docs = [
+    doc("PRL-1", "aceito", "2026-12-16T12:00:00Z"),
+    doc("PRL-2", "nao_aceito", "2026-12-17T12:00:00Z", {
+      rotas: [
+        rotaFinanceira("R1", "PRL-2", 1000, 800, 200),
+        rotaFinanceira("R2", "PRL-2", 500, null, null),
+      ],
+    }),
+    doc("PRL-3", "aguardando_resposta", "2026-12-17T15:00:00Z", {
+      rotas: [rotaFinanceira("R3", "PRL-3", 400, 300, 100)],
+    }),
+  ];
+
+  assert.deepEqual(core.agruparSerieMetrica(docs, "dia", "pedidos"), [
+    { chave: "2026-12-16", rotulo: "16/12", aceito: 1, naoAceito: 0, aguardando: 0, total: 1 },
+    { chave: "2026-12-17", rotulo: "17/12", aceito: 0, naoAceito: 1, aguardando: 1, total: 2 },
+  ]);
+
+  assert.deepEqual(core.agruparSerieMetrica(docs, "dia", "receita"), [
+    { chave: "2026-12-16", rotulo: "16/12", aceito: 0, naoAceito: 0, aguardando: 0, total: 0 },
+    { chave: "2026-12-17", rotulo: "17/12", aceito: 0, naoAceito: 1500, aguardando: 400, total: 1900 },
+  ]);
+
+  assert.deepEqual(core.agruparSerieMetrica(docs, "dia", "custo"), [
+    { chave: "2026-12-16", rotulo: "16/12", aceito: 0, naoAceito: 0, aguardando: 0, total: 0 },
+    { chave: "2026-12-17", rotulo: "17/12", aceito: 0, naoAceito: 800, aguardando: 300, total: 1100 },
+  ]);
+
+  assert.deepEqual(core.agruparSerieMetrica(docs, "dia", "margem"), [
+    { chave: "2026-12-16", rotulo: "16/12", aceito: 0, naoAceito: 0, aguardando: 0, total: 0 },
+    { chave: "2026-12-17", rotulo: "17/12", aceito: 0, naoAceito: 200, aguardando: 100, total: 300 },
+  ]);
+});
+
+test("agruparSerieMetrica semanal e métrica desconhecida caem em pedidos e semana SP", () => {
+  const docs = [
+    doc("PRL-1", "aceito", "2026-12-14T15:00:00Z"),
+    doc("PRL-2", "nao_aceito", "2026-12-21T03:30:00Z"),
+  ];
+
+  assert.deepEqual(
+    core.agruparSerieMetrica(docs, "semana", "desconhecida").map((p) => [p.chave, p.total]),
+    [
+      ["2026-12-14", 1],
+      ["2026-12-21", 1],
+    ]
+  );
+});
+
+test("distribuicaoStatus agrega pedidos e valores financeiros por status", () => {
+  const docs = [
+    doc("PRL-1", "aceito", "2026-12-16T12:00:00Z"),
+    doc("PRL-2", "nao_aceito", "2026-12-17T12:00:00Z", {
+      rotas: [
+        rotaFinanceira("R1", "PRL-2", 1000, 800, 200),
+        rotaFinanceira("R2", "PRL-2", 500, null, null),
+      ],
+    }),
+    doc("PRL-3", "aguardando_resposta", "2026-12-17T15:00:00Z", {
+      rotas: [rotaFinanceira("R3", "PRL-3", 400, 300, 100)],
+    }),
+  ];
+
+  assert.deepEqual(core.distribuicaoStatus(docs), {
+    total: 3,
+    valores: { aceito: 1, nao_aceito: 1, aguardando_resposta: 1 },
+  });
+  assert.deepEqual(core.distribuicaoStatus(docs, "receita"), {
+    total: 1900,
+    valores: { aceito: 0, nao_aceito: 1500, aguardando_resposta: 400 },
+  });
+  assert.deepEqual(core.distribuicaoStatus(docs, "custo"), {
+    total: 1100,
+    valores: { aceito: 0, nao_aceito: 800, aguardando_resposta: 300 },
+  });
+  assert.deepEqual(core.distribuicaoStatus(docs, "margem"), {
+    total: 300,
+    valores: { aceito: 0, nao_aceito: 200, aguardando_resposta: 100 },
+  });
+  assert.deepEqual(core.distribuicaoStatus([], "margem"), {
+    total: 0,
+    valores: { aceito: 0, nao_aceito: 0, aguardando_resposta: 0 },
+  });
+});
+
+test("margem negativa fica fora das séries e distribuições de margem", () => {
+  const docs = [
+    doc("PRL-1", "nao_aceito", "2026-12-18T12:00:00Z", {
+      rotas: [
+        rotaFinanceira("R1", "PRL-1", 300, 500, -200),
+        rotaFinanceira("R2", "PRL-1", 100, 80, 20),
+      ],
+    }),
+  ];
+
+  assert.deepEqual(core.agruparSerieMetrica(docs, "dia", "margem"), [
+    { chave: "2026-12-18", rotulo: "18/12", aceito: 0, naoAceito: 20, aguardando: 0, total: 20 },
+  ]);
+  assert.equal(core.agruparSerieMetrica(docs, "dia", "margem").length, 1);
+  assert.deepEqual(core.distribuicaoStatus(docs, "margem"), {
+    total: 20,
+    valores: { aceito: 0, nao_aceito: 20, aguardando_resposta: 0 },
+  });
+  assert.deepEqual(core.distribuicaoStatus(docs, "pedidos"), {
+    total: 1,
+    valores: { aceito: 0, nao_aceito: 1, aguardando_resposta: 0 },
+  });
 });
