@@ -30,8 +30,7 @@ services:
     image: willianmoura3zx/spots:1.0
     command: python app.py
     restart: always
-    ports:
-      - "127.0.0.1:1136:5000"  # transição: fechar após validar o domínio
+    # Sem porta publicada: acesso só via Traefik na rede proxy.
     depends_on:
       - spots_redis
     environment:
@@ -46,6 +45,9 @@ services:
       REDIS_URL: ${REDIS_URL:-redis://spots_redis:6379/0}
       TASKFORCE_TABELA_FRETE: ${TASKFORCE_TABELA_FRETE:-/app/data/tabela_frete_spot_taskforce.xlsx}
     volumes:
+      - ./secrets/credentials.json:/app/credentials.json:ro
+      - ./secrets/credentials_sheets.json:/app/credentials_sheets.json:ro
+      - ./secrets/token.json:/app/token.json
       - ./data/tabela_frete_spot_taskforce.xlsx:/app/data/tabela_frete_spot_taskforce.xlsx:ro
     networks:
       - spots-net
@@ -75,9 +77,9 @@ services:
       EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-Interno}
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:?Defina EVOLUTION_API_KEY no .env da stack}
     volumes:
-      - ./credentials.json:/app/credentials.json:ro
-      - ./credentials_sheets.json:/app/credentials_sheets.json:ro
-      - ./token.json:/app/token.json
+      - ./secrets/credentials.json:/app/credentials.json:ro
+      - ./secrets/credentials_sheets.json:/app/credentials_sheets.json:ro
+      - ./secrets/token.json:/app/token.json
     networks:
       - spots-net
       - evolution
