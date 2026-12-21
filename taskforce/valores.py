@@ -1,4 +1,4 @@
-"""Valores dos spots Task Force vindos do e-mail ou da tabela do Google Sheets."""
+"""Valores dos spots Task Force por faixa de KM da tabela local de frete."""
 
 import math
 import os
@@ -7,17 +7,17 @@ import threading
 import time
 import unicodedata
 from dataclasses import dataclass
+from pathlib import Path
 
 from taskforce.parser import normalizar_chave
 
-SHEET_ID_PADRAO = "1KieVP10o2zpy_DrXpFNT1rdOztEb-mb9Mwq6DerlCWE"
-SHEET_TAB_PADRAO = "Página1"
-SHEET_CREDENCIAIS_PADRAO = "credentials_sheets.json"
-SHEET_TTL_PADRAO = 600
-SHEETS_SCOPES = ["https://www.googleapis.com/auth/spreadsheets.readonly"]
+TABELA_FRETE_PADRAO = Path(__file__).resolve().parent.parent / "data" / "tabela_frete_spot_taskforce.xlsx"
+TABELA_TTL_PADRAO = 600
 
 STATUS_OK = "ok"
 STATUS_SEM_CORRESPONDENCIA = "sem_correspondencia"
+STATUS_SEM_KM = "sem_km"
+STATUS_KM_FORA_FAIXA = "km_fora_faixa"
 STATUS_AMBIGUO = "ambiguo"
 STATUS_SEM_VALOR_VALIDO = "sem_valor_valido"
 STATUS_TABELA_INDISPONIVEL = "tabela_indisponivel"
@@ -31,12 +31,15 @@ _CHAVES_EMAIL = (
     "valor do frete",
     "valor frete",
 )
-_RE_FAIXA_KM = re.compile(r"\bate\s*(\d+(?:[.,]\d+)?)\s*km\b")
 _RE_NUMERO = re.compile(r"\d+(?:[.,]\d+)?")
+_ALIASES_VEICULO = {
+    "carretaexpressa": "carretarotaexpressa",
+    "truckexpressa": "truckrotaexpressa",
+}
 
 
 class TabelaIndisponivel(RuntimeError):
-    """A tabela de valores não pôde ser lida ou está em formato inválido."""
+    """A tabela de frete não pôde ser lida ou está em formato inválido."""
 
 
 def normalizar_codigo(texto):
@@ -125,167 +128,168 @@ def parse_km(valor):
     return numero
 
 
-def _faixa_km(operacao):
-    match = _RE_FAIXA_KM.search(normalizar_chave(operacao))
-    if not match:
-        return None
-    try:
-        return float(match.group(1).replace(",", "."))
-    except ValueError:
-        return None
+def _normalizar_veiculo(veiculo):
+    chave = normalizar_codigo(veiculo)
+    return _ALIASES_VEICULO.get(chave, chave)
 
 
 @dataclass(frozen=True)
-class LinhaTabela:
-    origem: str
-    destino: str
+class FaixaKm:
     veiculo: str
     veiculo_normalizado: str
-    operacao: str
-    cliente: str
-    tipo_servico: str
+    km_inicio: float
+    km_fim: float
     valor: float | None
-    valor_bruto: str
-    task_force: bool
-    faixa_km: float | None
+
+
+class IndiceFaixasKm:
+    def __init__(self):
+        self._por_veiculo = {}
+        self.total_faixas = 0
+        self.faixas_com_valor = 0
+
+    def adicionar(self, faixa):
+        chave = _normalizar_veiculo(faixa.veiculo)
+        if not chave:
+            return
+        self._por_veiculo.setdefault(chave, []).append(faixa)
+        self.total_faixas += 1
+        if faixa.valor is not None:
+            self.faixas_com_valor += 1
+
+    def resolver(self, veiculo, km):
+        chave = _normalizar_veiculo(veiculo)
+        if not chave:
+            return None, STATUS_SEM_CORRESPONDENCIA
+        faixas = self._por_veiculo.get(chave)
+        if not faixas:
+            return None, STATUS_SEM_CORRESPONDENCIA
+
+        km_numero = parse_km(km)
+        if km_numero is None:
+            return None, STATUS_SEM_KM
+
+        validas = [faixa for faixa in faixas if faixa.valor is not None]
+        if not validas:
+            return None, STATUS_SEM_VALOR_VALIDO
+
+        cobrem = [
+            faixa
+            for faixa in validas
+            if faixa.km_inicio <= km_numero <= faixa.km_fim
+        ]
+        if not cobrem:
+            return None, STATUS_KM_FORA_FAIXA
+
+        valores = {round(faixa.valor, 2) for faixa in cobrem}
+        if len(valores) == 1:
+            return next(iter(valores)), STATUS_OK
+        return None, STATUS_AMBIGUO
 
 
 def _indices_cabecalho(cabecalhos):
     mapa = {}
     for indice, cabecalho in enumerate(cabecalhos or []):
         chave = normalizar_chave(cabecalho)
-        if not chave:
-            continue
-        if chave in ("cod origem", "codigo origem", "codigo de origem") and "origem" not in mapa:
-            mapa["origem"] = indice
-        elif chave in ("cod destino", "codigo destino", "codigo de destino") and "destino" not in mapa:
-            mapa["destino"] = indice
-        elif chave in ("veiculo", "perfil do veiculo") and "veiculo" not in mapa:
+        if chave in ("veiculo", "perfil do veiculo") and "veiculo" not in mapa:
             mapa["veiculo"] = indice
-        elif chave in ("operacao", "tipo de operacao") and "operacao" not in mapa:
-            mapa["operacao"] = indice
-        elif chave in ("cliente",) and "cliente" not in mapa:
-            mapa["cliente"] = indice
-        elif chave in ("tipo de servico", "servico") and "servico" not in mapa:
-            mapa["servico"] = indice
-        elif chave.startswith("valor do servico") and "valor" not in mapa:
+        elif chave in ("distancia inicio km", "distancia inicial km") and "km_inicio" not in mapa:
+            mapa["km_inicio"] = indice
+        elif chave in ("distancia fim km", "distancia final km") and "km_fim" not in mapa:
+            mapa["km_fim"] = indice
+        elif chave in ("tarifa", "valor", "valor do servico") and "valor" not in mapa:
             mapa["valor"] = indice
 
-    obrigatorios = ("origem", "destino", "valor")
+    obrigatorios = ("veiculo", "km_inicio", "km_fim", "valor")
     if any(campo not in mapa for campo in obrigatorios):
         raise TabelaIndisponivel(
-            "Cabeçalhos obrigatórios não encontrados: COD. ORIGEM, COD. DESTINO e VALOR DO SERVIÇO."
+            "Cabeçalhos obrigatórios não encontrados: Veículo, Distância_Início_Km, "
+            "Distância_Fim_Km e Tarifa."
         )
     return mapa
 
 
 def _celula(linha, indice):
     if indice is None or indice >= len(linha):
-        return ""
-    return str(linha[indice] or "").strip()
+        return None
+    return linha[indice]
 
 
-def montar_indice(valores_planilha):
-    """Monta o índice consultável a partir das linhas retornadas pelo Sheets."""
-    linhas = list(valores_planilha or [])
-    if not linhas:
-        raise TabelaIndisponivel("Planilha de valores vazia.")
-    cabecalhos = linhas[0]
-    mapa = _indices_cabecalho(cabecalhos)
-    indice = IndiceValores()
+def carregar_tabela_frete(caminho=None):
+    """Lê o Excel local e devolve as faixas de frete por veículo e KM."""
+    caminho = caminho or os.getenv("TASKFORCE_TABELA_FRETE") or TABELA_FRETE_PADRAO
+    try:
+        from openpyxl import load_workbook
 
-    for bruta in linhas[1:]:
-        origem = _celula(bruta, mapa["origem"])
-        destino = _celula(bruta, mapa["destino"])
-        if not origem and not destino:
+        workbook = load_workbook(filename=str(caminho), read_only=True, data_only=True)
+    except Exception as exc:
+        raise TabelaIndisponivel(f"Não foi possível abrir a tabela de frete: {exc}") from exc
+
+    try:
+        nome_aba = "Tabela de Frete" if "Tabela de Frete" in workbook.sheetnames else workbook.sheetnames[0]
+        worksheet = workbook[nome_aba]
+        linhas = worksheet.iter_rows(values_only=True)
+        next(linhas, None)
+        cabecalhos = next(linhas, None)
+        mapa = _indices_cabecalho(cabecalhos)
+
+        faixas = []
+        for bruta in linhas:
+            veiculo = _celula(bruta, mapa["veiculo"])
+            if not str(veiculo or "").strip():
+                continue
+            km_inicio = parse_km(_celula(bruta, mapa["km_inicio"]))
+            km_fim = parse_km(_celula(bruta, mapa["km_fim"]))
+            valor = parse_money(_celula(bruta, mapa["valor"]))
+            if km_inicio is None or km_fim is None or km_fim < km_inicio:
+                continue
+            faixas.append(
+                {
+                    "veiculo": str(veiculo).strip(),
+                    "km_inicio": km_inicio,
+                    "km_fim": km_fim,
+                    "valor": valor,
+                }
+            )
+    finally:
+        workbook.close()
+
+    if not faixas:
+        raise TabelaIndisponivel("Tabela de frete vazia.")
+    return faixas
+
+
+def montar_indice_km(faixas):
+    """Monta o índice consultável a partir das faixas lidas do Excel."""
+    indice = IndiceFaixasKm()
+    for bruta in faixas or []:
+        if not isinstance(bruta, dict):
             continue
-        veiculo = _celula(bruta, mapa.get("veiculo"))
-        operacao = _celula(bruta, mapa.get("operacao"))
-        cliente = _celula(bruta, mapa.get("cliente"))
-        tipo_servico = _celula(bruta, mapa.get("servico"))
-        valor_bruto = _celula(bruta, mapa["valor"])
-        operacao_chave = normalizar_chave(operacao)
-        cliente_chave = normalizar_chave(cliente)
-        task_force = "task force" in operacao_chave or "task force" in cliente_chave
-
-        linha = LinhaTabela(
-            origem=origem,
-            destino=destino,
-            veiculo=veiculo,
-            veiculo_normalizado=normalizar_codigo(veiculo),
-            operacao=operacao,
-            cliente=cliente,
-            tipo_servico=tipo_servico,
-            valor=parse_money(valor_bruto),
-            valor_bruto=valor_bruto,
-            task_force=task_force,
-            faixa_km=_faixa_km(operacao),
+        veiculo = str(bruta.get("veiculo") or "").strip()
+        km_inicio = parse_km(bruta.get("km_inicio"))
+        km_fim = parse_km(bruta.get("km_fim"))
+        valor = parse_money(bruta.get("valor"))
+        if not veiculo or km_inicio is None or km_fim is None or km_fim < km_inicio:
+            continue
+        indice.adicionar(
+            FaixaKm(
+                veiculo=veiculo,
+                veiculo_normalizado=_normalizar_veiculo(veiculo),
+                km_inicio=km_inicio,
+                km_fim=km_fim,
+                valor=valor,
+            )
         )
-        indice.adicionar(linha)
 
+    if indice.total_faixas == 0:
+        raise TabelaIndisponivel("Tabela de frete sem faixas válidas.")
     return indice
-
-
-class IndiceValores:
-    def __init__(self):
-        self._por_par = {}
-        self.total_linhas = 0
-        self.linhas_com_valor = 0
-
-    def adicionar(self, linha):
-        chave = (normalizar_codigo(linha.origem), normalizar_codigo(linha.destino))
-        if not chave[0] or not chave[1]:
-            return
-        self._por_par.setdefault(chave, []).append(linha)
-        self.total_linhas += 1
-        if linha.valor is not None:
-            self.linhas_com_valor += 1
-
-    def resolver(self, origem, destino, veiculo="", km=None):
-        chave = (normalizar_codigo(origem), normalizar_codigo(destino))
-        if not chave[0] or not chave[1]:
-            return None, STATUS_SEM_CORRESPONDENCIA
-        linhas = self._por_par.get(chave)
-        if not linhas:
-            return None, STATUS_SEM_CORRESPONDENCIA
-
-        validas = [linha for linha in linhas if linha.valor is not None]
-        if not validas:
-            return None, STATUS_SEM_VALOR_VALIDO
-
-        task_force = [linha for linha in validas if linha.task_force]
-        candidatas = task_force or validas
-
-        veiculo_normalizado = normalizar_codigo(veiculo)
-        if veiculo_normalizado:
-            do_veiculo = [linha for linha in candidatas if linha.veiculo_normalizado == veiculo_normalizado]
-            if not do_veiculo:
-                return None, STATUS_SEM_CORRESPONDENCIA
-            candidatas = do_veiculo
-
-        com_faixa = [linha for linha in candidatas if linha.faixa_km is not None]
-        if com_faixa:
-            if km is not None:
-                cobrem = [linha for linha in com_faixa if km <= linha.faixa_km]
-                if not cobrem:
-                    return None, STATUS_SEM_CORRESPONDENCIA
-                menor_faixa = min(linha.faixa_km for linha in cobrem)
-                candidatas = [linha for linha in cobrem if linha.faixa_km == menor_faixa]
-            else:
-                candidatas = com_faixa
-
-        valores = {round(linha.valor, 2) for linha in candidatas}
-        if len(valores) == 1:
-            return next(iter(valores)), STATUS_OK
-        if len(valores) > 1:
-            return None, STATUS_AMBIGUO
-        return None, STATUS_SEM_VALOR_VALIDO
 
 
 class ProvedorValoresTabela:
     """Cache em memória da tabela, preservando a última leitura boa em falhas."""
 
-    def __init__(self, loader, ttl_segundos=SHEET_TTL_PADRAO, clock=time.monotonic):
+    def __init__(self, loader, ttl_segundos=TABELA_TTL_PADRAO, clock=time.monotonic):
         self._loader = loader
         self._ttl = ttl_segundos
         self._clock = clock
@@ -306,14 +310,14 @@ class ProvedorValoresTabela:
                 return self._indice
 
             try:
-                linhas = self._loader()
-                indice = montar_indice(linhas)
+                faixas = self._loader()
+                indice = montar_indice_km(faixas)
             except Exception as exc:
                 self._ultimo_erro = str(exc)
                 if self._indice is not None:
                     self._carregado_em = agora
                     return self._indice
-                raise TabelaIndisponivel(f"Não foi possível carregar a tabela de valores: {exc}") from exc
+                raise TabelaIndisponivel(f"Não foi possível carregar a tabela de frete: {exc}") from exc
 
             self._indice = indice
             self._carregado_em = agora
@@ -355,10 +359,8 @@ def _resolver_tabela(rota, indice):
             "valor_spot_status": STATUS_TABELA_INDISPONIVEL,
         }
     valor, status = indice.resolver(
-        rota.get("origem"),
-        rota.get("destino"),
-        veiculo=rota.get("perfil_veiculo") or "",
-        km=parse_km(rota.get("km_rota")),
+        rota.get("perfil_veiculo"),
+        rota.get("km_rota"),
     )
     return {
         "valor_spot": valor,
@@ -368,7 +370,7 @@ def _resolver_tabela(rota, indice):
 
 
 def resolver_valor_rota(rota, provedor=None, forcar=False):
-    """Resolve o valor de uma rota: e-mail tem prioridade, depois a tabela."""
+    """Resolve o valor de uma rota: e-mail tem prioridade, depois a faixa de KM."""
     rota = rota if isinstance(rota, dict) else {}
     por_email = _resolver_email(rota)
     if por_email is not None:
@@ -415,29 +417,5 @@ def enriquecer_documentos(docs, provedor=None, forcar=False):
     return resultado
 
 
-def _credenciais_servico(caminho):
-    from google.oauth2.service_account import Credentials
-
-    return Credentials.from_service_account_file(caminho, scopes=SHEETS_SCOPES)
-
-
-def carregar_planilha(sheet_id=None, tab=None, credenciais=None):
-    sheet_id = sheet_id or os.getenv("TASKFORCE_SHEET_ID", SHEET_ID_PADRAO)
-    tab = tab or os.getenv("TASKFORCE_SHEET_TAB", SHEET_TAB_PADRAO)
-    credenciais = (
-        credenciais
-        or os.getenv("TASKFORCE_SHEETS_CREDENTIALS", SHEET_CREDENCIAIS_PADRAO)
-    )
-    try:
-        creds = _credenciais_servico(credenciais)
-        import gspread
-
-        cliente = gspread.authorize(creds)
-        planilha = cliente.open_by_key(sheet_id)
-        return planilha.worksheet(tab).get_all_values()
-    except Exception as exc:
-        raise TabelaIndisponivel(f"Não foi possível ler a planilha de valores: {exc}") from exc
-
-
 def criar_provedor_padrao():
-    return ProvedorValoresTabela(loader=carregar_planilha)
+    return ProvedorValoresTabela(loader=carregar_tabela_frete)

@@ -258,7 +258,7 @@
     if (!valores.totalRotas) {
       hint.textContent = "sem rotas no recorte";
     } else if (semValores) {
-      hint.textContent = `0 de ${numberFormatter.format(valores.totalRotas)} spots com valor — códigos sem correspondência na tabela`;
+      hint.textContent = `0 de ${numberFormatter.format(valores.totalRotas)} spots com valor — veículo ou KM sem correspondência na tabela de frete`;
     } else {
       hint.textContent = `${numberFormatter.format(valores.rotasComValor)} de ${numberFormatter.format(valores.totalRotas)} spots com valor (${formatPercent(valores.cobertura)})`;
     }
@@ -819,7 +819,7 @@
     const valor = core.valorRota(rota);
     const status = rota.valor_spot_status;
     if (valor != null) {
-      const fonte = rota.valor_spot_fonte === "email" ? "E-mail" : rota.valor_spot_fonte === "tabela" ? "Tabela" : "";
+      const fonte = rota.valor_spot_fonte === "email" ? "E-mail" : rota.valor_spot_fonte === "tabela" ? "Faixa de KM" : "";
       return `<div class="route-value">
         <span class="route-value__label">Valor do spot</span>
         <strong class="route-value__amount mono">${ui.escapeHtml(formatCurrency(valor))}</strong>
@@ -827,10 +827,12 @@
       </div>`;
     }
     const motivos = {
-      sem_correspondencia: "Origem/destino sem correspondência na tabela de valores.",
-      ambiguo: "Mais de um valor possível na tabela para esta rota.",
-      sem_valor_valido: "A tabela não tem valor válido para esta rota.",
-      tabela_indisponivel: "Tabela de valores indisponível no momento.",
+      sem_correspondencia: "Perfil do veículo sem correspondência na tabela de frete.",
+      sem_km: "KM da rota não informado no e-mail.",
+      km_fora_faixa: "KM da rota fora das faixas da tabela (0 a 3000 km).",
+      ambiguo: "Mais de um valor possível na tabela para esta faixa.",
+      sem_valor_valido: "A tabela não tem valor válido para esta faixa.",
+      tabela_indisponivel: "Tabela de frete indisponível no momento.",
     };
     if (!status && !rota.valor_spot) return "";
     return `<div class="route-value route-value--empty">

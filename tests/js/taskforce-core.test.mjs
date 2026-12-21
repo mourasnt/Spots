@@ -394,7 +394,7 @@ test("paraCsv adiciona valor numérico do spot e fonte preservando as colunas at
 
   assert.match(linhas[0], /^PRL,Status,Recebido em \(SP\)/);
   assert.match(linhas[0], /,Valor do spot \(R\$\),Fonte do valor$/);
-  assert.match(linhas[1], /,1100\.00,Tabela$/);
+  assert.match(linhas[1], /,1100\.00,Faixa de KM$/);
   assert.match(linhas[2], /,850\.50,E-mail$/);
   assert.match(linhas[3], /,,$/);
 });

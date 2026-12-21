@@ -476,7 +476,7 @@
             : r.valor_spot_fonte === "email"
               ? "E-mail"
               : r.valor_spot_fonte === "tabela"
-                ? "Tabela"
+                ? "Faixa de KM"
                 : "";
         linhas.push(
           [
