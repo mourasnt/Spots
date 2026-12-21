@@ -102,12 +102,22 @@
     return normalizarTexto(partes.filter(Boolean).join(" "));
   }
 
+  function rotaCasaFiltros(rota, origemFiltro, veiculoFiltro) {
+    if (!rota || typeof rota !== "object") return false;
+    if (origemFiltro && chaveOrigem(rota.origem) !== origemFiltro) return false;
+    if (veiculoFiltro && chaveVeiculo(rota.perfil_veiculo) !== veiculoFiltro) return false;
+    return true;
+  }
+
   function filtrarPedidos(docs, filtros) {
     const opts = filtros || {};
     const status = opts.status && opts.status !== "todos" ? opts.status : null;
     const de = normalizarFiltroData(opts.de);
     const ate = normalizarFiltroData(opts.ate);
     const prl = opts.prl ? canonicalPrl(opts.prl) : null;
+    const origemFiltro = opts.origem ? chaveOrigem(opts.origem) : "";
+    const veiculoFiltro = opts.veiculo ? chaveVeiculo(opts.veiculo) : "";
+    const temFiltroRota = Boolean(origemFiltro || veiculoFiltro);
     const termos = normalizarTexto(opts.q)
       .split(/\s+/)
       .filter(Boolean);
@@ -124,6 +134,12 @@
       if (termos.length) {
         const haystack = textoPedido(doc);
         if (!termos.every((termo) => haystack.includes(termo))) return false;
+      }
+      if (temFiltroRota) {
+        const rotas = Array.isArray(doc.rotas) ? doc.rotas : [];
+        if (!rotas.some((rota) => rotaCasaFiltros(rota, origemFiltro, veiculoFiltro))) {
+          return false;
+        }
       }
       return true;
     });
@@ -742,6 +758,53 @@
     return itens.slice(0, maximo);
   }
 
+  function opcoesFiltro(docs) {
+    const origens = new Map();
+    const veiculos = new Map();
+
+    for (const doc of docs || []) {
+      for (const rota of doc.rotas || []) {
+        const r = rota && typeof rota === "object" ? rota : {};
+        const origemChave = chaveOrigem(r.origem);
+        if (origemChave) {
+          let grupo = origens.get(origemChave);
+          if (!grupo) {
+            grupo = [];
+            origens.set(origemChave, grupo);
+          }
+          grupo.push(r.origem);
+        }
+        const veiculoChave = chaveVeiculo(r.perfil_veiculo);
+        if (veiculoChave) {
+          let grupo = veiculos.get(veiculoChave);
+          if (!grupo) {
+            grupo = { tabela: [], perfil: [] };
+            veiculos.set(veiculoChave, grupo);
+          }
+          grupo.tabela.push(r.veiculo_tabela);
+          grupo.perfil.push(r.perfil_veiculo);
+        }
+      }
+    }
+
+    function ordenar(a, b) {
+      return a.rotulo.localeCompare(b.rotulo, "pt-BR") || a.chave.localeCompare(b.chave);
+    }
+
+    const listaOrigens = Array.from(origens, ([chave, valores]) => ({
+      chave: chave,
+      rotulo: rotuloMaisFrequente(valores),
+    })).sort(ordenar);
+
+    const listaVeiculos = Array.from(veiculos, ([chave, grupo]) => ({
+      chave: chave,
+      rotulo:
+        rotuloMaisFrequente(grupo.tabela) || rotuloMaisFrequente(grupo.perfil),
+    })).sort(ordenar);
+
+    return { veiculos: listaVeiculos, origens: listaOrigens };
+  }
+
   function matrizRitmo(docs) {
     const matriz = Array.from({ length: 7 }, () => Array(6).fill(0));
     for (const doc of docs || []) {
@@ -786,6 +849,12 @@
       "Trecho da resposta",
       "Valor do spot (R$)",
       "Fonte do valor",
+      "Custo motorista (R$)",
+      "Margem do spot (R$)",
+      "Margem (%)",
+      "Posição ranking",
+      "Status distância",
+      "Faixa KM (km)",
     ];
     const linhas = [cabecalho.map(csvCell).join(",")];
 
@@ -803,6 +872,17 @@
               : r.valor_spot_fonte === "tabela"
                 ? "Faixa de KM"
                 : "";
+        const custo = custoRota(r);
+        const margem = margemRota(r);
+        const percentual = numeroCampo(r.margem_spot_percentual);
+        const faixaInicio = numeroCampo(r.faixa_km_inicio);
+        const faixaFim = numeroCampo(r.faixa_km_fim);
+        const faixaKm =
+          faixaInicio != null && faixaFim != null ? `${faixaInicio}-${faixaFim}` : "";
+        const ranking =
+          r.posicao_ranking == null ? "" : String(r.posicao_ranking).trim();
+        const statusDistancia =
+          r.status_distancia == null ? "" : String(r.status_distancia).trim();
         linhas.push(
           [
             doc.prl,
@@ -822,6 +902,12 @@
             resposta.trecho,
             valorSpot == null ? "" : valorSpot.toFixed(2),
             fonteSpot,
+            custo == null ? "" : custo.toFixed(2),
+            margem == null ? "" : margem.toFixed(2),
+            percentual == null ? "" : percentual.toFixed(2),
+            ranking,
+            statusDistancia,
+            faixaKm,
           ]
             .map(csvCell)
             .join(",")
@@ -909,6 +995,7 @@
     chaveOrigem: chaveOrigem,
     chaveVeiculo: chaveVeiculo,
     rankingOportunidades: rankingOportunidades,
+    opcoesFiltro: opcoesFiltro,
     matrizRitmo: matrizRitmo,
     paraCsv: paraCsv,
     compararPeriodoAnterior: compararPeriodoAnterior,

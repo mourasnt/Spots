@@ -405,9 +405,12 @@ test("paraCsv adiciona valor numérico do spot e fonte preservando as colunas at
   const linhas = core.paraCsv(docs).split("\r\n");
 
   assert.match(linhas[0], /^PRL,Status,Recebido em \(SP\)/);
-  assert.match(linhas[0], /,Valor do spot \(R\$\),Fonte do valor$/);
-  assert.match(linhas[1], /,1100\.00,Faixa de KM$/);
-  assert.match(linhas[2], /,850\.50,E-mail$/);
+  assert.match(
+    linhas[0],
+    /,Valor do spot \(R\$\),Fonte do valor,Custo motorista \(R\$\),Margem do spot \(R\$\),Margem \(%\),Posição ranking,Status distância,Faixa KM \(km\)$/
+  );
+  assert.match(linhas[1], /,1100\.00,Faixa de KM,,,,,,$/);
+  assert.match(linhas[2], /,850\.50,E-mail,,,,,,$/);
   assert.match(linhas[3], /,,$/);
 });
 
@@ -880,4 +883,206 @@ test("rankingOportunidades respeita limite padrão 8, dimensão desconhecida e r
   );
   assert.equal(semTabela[0].rotulo, "Carreta");
   assert.equal(semTabela[0].veiculoChave, "carreta");
+});
+
+function rotaOrigemVeiculo(origem, perfil, overrides = {}) {
+  return {
+    ...rota("R", origem, "DESTINO", "PRL"),
+    perfil_veiculo: perfil,
+    ...overrides,
+  };
+}
+
+test("filtrarPedidos aplica origem e veículo normalizados por rota", () => {
+  const docs = [
+    doc("PRL-1", "nao_aceito", "2026-12-10T10:00:00Z", {
+      rotas: [rotaOrigemVeiculo("SOC - SP25", "TRUCK")],
+    }),
+    doc("PRL-2", "aceito", "2026-12-11T10:00:00Z", {
+      rotas: [rotaOrigemVeiculo("SOC-SP25", "Truck")],
+    }),
+    doc("PRL-3", "nao_aceito", "2026-12-12T10:00:00Z", {
+      rotas: [rotaOrigemVeiculo("SOC SP33", "Carreta (Rota Expressa)")],
+    }),
+    doc("PRL-4", "aguardando_resposta", "2026-12-13T10:00:00Z", {
+      rotas: [rotaOrigemVeiculo("SOC SP33", "CARRETA")],
+    }),
+  ];
+
+  assert.deepEqual(
+    core.filtrarPedidos(docs, { origem: "socsp25", veiculo: "truck" }).map((d) => d.prl),
+    ["PRL-1", "PRL-2"]
+  );
+  assert.deepEqual(
+    core.filtrarPedidos(docs, { origem: "socsp25" }).map((d) => d.prl),
+    ["PRL-1", "PRL-2"]
+  );
+  assert.deepEqual(
+    core.filtrarPedidos(docs, { veiculo: "truck" }).map((d) => d.prl),
+    ["PRL-1", "PRL-2"]
+  );
+  assert.deepEqual(
+    core.filtrarPedidos(docs, { veiculo: "CARRETA - EXPRESSA" }).map((d) => d.prl),
+    ["PRL-3"]
+  );
+  assert.deepEqual(
+    core.filtrarPedidos(docs, { origem: "socsp33", veiculo: "carreta" }).map((d) => d.prl),
+    ["PRL-4"]
+  );
+  assert.deepEqual(
+    core.filtrarPedidos(docs, { origem: "socsp25", status: "aceito" }).map((d) => d.prl),
+    ["PRL-2"]
+  );
+  assert.equal(core.filtrarPedidos(docs, {}).length, 4);
+  assert.equal(core.filtrarPedidos(docs, { origem: "   ", veiculo: "" }).length, 4);
+});
+
+test("filtrarPedidos exige que a mesma rota case origem e veículo e preserva todas as rotas", () => {
+  const multi = doc("PRL-10", "nao_aceito", "2026-12-10T10:00:00Z", {
+    rotas: [
+      rotaOrigemVeiculo("X", "TRUCK", { valor_spot: 100 }),
+      rotaOrigemVeiculo("Y", "CARRETA", { valor_spot: 200 }),
+    ],
+  });
+
+  assert.deepEqual(core.filtrarPedidos([multi], { origem: "X", veiculo: "carreta" }), []);
+
+  const casou = core.filtrarPedidos([multi], { origem: "X", veiculo: "truck" });
+
+  assert.equal(casou.length, 1);
+  assert.equal(casou[0].rotas.length, 2);
+  assert.equal(core.valorPedido(casou[0]).total, 300);
+});
+
+test("opcoesFiltro agrupa variações por chave, usa rótulos preferenciais e ordena por rótulo", () => {
+  const docs = [
+    doc("PRL-1", "nao_aceito", "2026-12-10T10:00:00Z", {
+      rotas: [
+        rotaOrigemVeiculo("Origem - Alfa", "TRUCK", { veiculo_tabela: "Truck" }),
+        rotaOrigemVeiculo("Origem - Alfa", "TRUCK", { veiculo_tabela: "Truck" }),
+      ],
+    }),
+    doc("PRL-2", "aceito", "2026-12-11T10:00:00Z", {
+      rotas: [
+        rotaOrigemVeiculo("Origem-Alfa", "Truck", { veiculo_tabela: "Truck" }),
+        rotaOrigemVeiculo("Origem Zulu", "CARRETA - EXPRESSA", {
+          veiculo_tabela: "Carreta (Rota Expressa)",
+        }),
+      ],
+    }),
+    doc("PRL-3", "nao_aceito", "2026-12-12T10:00:00Z", {
+      rotas: [
+        rotaOrigemVeiculo("Origem Zulu", "BITREM", { veiculo_tabela: null }),
+        rotaOrigemVeiculo("", ""),
+      ],
+    }),
+  ];
+
+  assert.deepEqual(core.opcoesFiltro(docs), {
+    veiculos: [
+      { chave: "bitrem", rotulo: "BITREM" },
+      { chave: "carretarotaexpressa", rotulo: "Carreta (Rota Expressa)" },
+      { chave: "truck", rotulo: "Truck" },
+    ],
+    origens: [
+      { chave: "origemalfa", rotulo: "Origem - Alfa" },
+      { chave: "origemzulu", rotulo: "Origem Zulu" },
+    ],
+  });
+  assert.deepEqual(core.opcoesFiltro([]), { veiculos: [], origens: [] });
+});
+
+test("paraCsv acrescenta custo, margem, percentual, ranking, status e faixa formatados", () => {
+  const docs = [
+    doc("PRL-1", "aceito", "2026-12-10T13:00:00Z", {
+      rotas: [
+        {
+          ...rotaComValor("R1", "O1", "D1", "PRL-1", 1100, "tabela"),
+          custo_motorista: 800,
+          margem_spot: 300,
+          margem_spot_percentual: 27.27,
+          posicao_ranking: "Target SPOT",
+          status_distancia: "Curta distância",
+          faixa_km_inicio: 0,
+          faixa_km_fim: 50,
+        },
+      ],
+    }),
+    doc("PRL-2", "nao_aceito", "2026-12-11T13:00:00Z", {
+      rotas: [
+        {
+          ...rotaComValor("R2", "O2", "D2", "PRL-2", 200, "email"),
+          custo_motorista: 300,
+          margem_spot: -100,
+          margem_spot_percentual: -50,
+          posicao_ranking: "3º Ranking",
+          status_distancia: "Média distância",
+          faixa_km_inicio: 151,
+          faixa_km_fim: 200,
+        },
+      ],
+    }),
+    doc("PRL-3", "aguardando_resposta", "2026-12-12T13:00:00Z", {
+      rotas: [{ ...rotaComValor("R3", "O3", "D3", "PRL-3", 850.5, "email") }],
+    }),
+    doc("PRL-4", "nao_aceito", "2026-12-13T13:00:00Z", {
+      rotas: [
+        {
+          ...rotaComValor("R4", "O4", "D4", "PRL-4", null),
+          valor_spot_fonte: null,
+          valor_spot_status: "sem_correspondencia",
+        },
+      ],
+    }),
+  ];
+
+  const linhas = core.paraCsv(docs).split("\r\n");
+
+  assert.equal(linhas.length, 5);
+  assert.equal(linhas[0].split(",").length, 23);
+  assert.match(
+    linhas[0],
+    /,Valor do spot \(R\$\),Fonte do valor,Custo motorista \(R\$\),Margem do spot \(R\$\),Margem \(%\),Posição ranking,Status distância,Faixa KM \(km\)$/
+  );
+
+  const completa = linhas[1].split(",");
+  assert.equal(completa.length, 23);
+  assert.deepEqual(completa.slice(15), [
+    "1100.00",
+    "Faixa de KM",
+    "800.00",
+    "300.00",
+    "27.27",
+    "Target SPOT",
+    "Curta distância",
+    "0-50",
+  ]);
+
+  const negativa = linhas[2].split(",");
+  assert.deepEqual(negativa.slice(15), [
+    "200.00",
+    "E-mail",
+    "300.00",
+    "-100.00",
+    "-50.00",
+    "3º Ranking",
+    "Média distância",
+    "151-200",
+  ]);
+
+  const soEmail = linhas[3].split(",");
+  assert.deepEqual(soEmail.slice(15), [
+    "850.50",
+    "E-mail",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+  ]);
+
+  const semDados = linhas[4].split(",");
+  assert.equal(semDados.length, 23);
+  assert.deepEqual(semDados.slice(15), Array(8).fill(""));
 });
