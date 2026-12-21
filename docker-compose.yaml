@@ -8,6 +8,10 @@
 #   SPOTS_HOST       → host que chega no Traefik (default: spots.3zx.com.br)
 #   TRAEFIK_NETWORK  → rede externa do Traefik (default: proxy)
 #   EVOLUTION_NETWORK→ rede externa do Evolution (default: evolution_app_net)
+#   SPOTS_SECRETS_DIR→ segredos Google fora do diretório clonado da stack
+#                      (default: /home/ops/spots-secrets). O redeploy git do
+#                      Portainer apaga arquivos não versionados do clone, por
+#                      isso os segredos não podem viver dentro dele.
 #
 services:
   # Redis exclusivo para a aplicação Spots (não interfere em outros sistemas)
@@ -45,9 +49,9 @@ services:
       REDIS_URL: ${REDIS_URL:-redis://spots_redis:6379/0}
       TASKFORCE_TABELA_FRETE: ${TASKFORCE_TABELA_FRETE:-/app/data/tabela_frete_spot_taskforce.xlsx}
     volumes:
-      - ./secrets/credentials.json:/app/credentials.json:ro
-      - ./secrets/credentials_sheets.json:/app/credentials_sheets.json:ro
-      - ./secrets/token.json:/app/token.json
+      - ${SPOTS_SECRETS_DIR:-/home/ops/spots-secrets}/credentials.json:/app/credentials.json:ro
+      - ${SPOTS_SECRETS_DIR:-/home/ops/spots-secrets}/credentials_sheets.json:/app/credentials_sheets.json:ro
+      - ${SPOTS_SECRETS_DIR:-/home/ops/spots-secrets}/token.json:/app/token.json
       - ./data/tabela_frete_spot_taskforce.xlsx:/app/data/tabela_frete_spot_taskforce.xlsx:ro
     networks:
       - spots-net
@@ -77,9 +81,9 @@ services:
       EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-Interno}
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:?Defina EVOLUTION_API_KEY no .env da stack}
     volumes:
-      - ./secrets/credentials.json:/app/credentials.json:ro
-      - ./secrets/credentials_sheets.json:/app/credentials_sheets.json:ro
-      - ./secrets/token.json:/app/token.json
+      - ${SPOTS_SECRETS_DIR:-/home/ops/spots-secrets}/credentials.json:/app/credentials.json:ro
+      - ${SPOTS_SECRETS_DIR:-/home/ops/spots-secrets}/credentials_sheets.json:/app/credentials_sheets.json:ro
+      - ${SPOTS_SECRETS_DIR:-/home/ops/spots-secrets}/token.json:/app/token.json
     networks:
       - spots-net
       - evolution
