@@ -1699,10 +1699,9 @@ textarea.input {
 
 .donut-legend__item {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 
 .donut-legend__value {
@@ -1712,6 +1711,7 @@ textarea.input {
   color: var(--ink);
   font-family: var(--font-display);
   font-size: 16px;
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
 
