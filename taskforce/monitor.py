@@ -12,7 +12,7 @@ from taskforce.replies import (
 
 logger = logging.getLogger(__name__)
 
-JANELA_INICIAL = timedelta(hours=48)
+JANELA_INICIAL = timedelta(days=90)
 OVERLAP_BUSCA = timedelta(minutes=5)
 PRAZO_RESPOSTA = timedelta(hours=1)
 JANELA_MONITORAMENTO = timedelta(days=7)
@@ -60,7 +60,11 @@ def _listar_ids_mensagens(service, query):
 
 def _descobrir_pedidos(service, store, agora):
     ultimo_scan = store.obter_ultimo_scan()
-    base = (ultimo_scan - OVERLAP_BUSCA) if ultimo_scan else (agora - JANELA_INICIAL)
+    importacao_inicial = not store.janela_inicial_concluida()
+    if importacao_inicial or not ultimo_scan:
+        base = agora - JANELA_INICIAL
+    else:
+        base = ultimo_scan - OVERLAP_BUSCA
     query = (
         'from:operacao@3zx.com.br subject:"Transferência Spot" '
         f"after:{int(base.timestamp())}"
@@ -106,7 +110,7 @@ def _descobrir_pedidos(service, store, agora):
 
         store.marcar_email_avaliado(msg_id)
 
-    return avaliados, criados
+    return avaliados, criados, importacao_inicial
 
 
 def _tem_novas_mensagens(service, thread):
@@ -227,8 +231,10 @@ def _avaliar_prls(service, store, agora):
 def processar_taskforce(service, store, agora=None):
     """Executa um ciclo de descoberta e acompanhamento dos Spots Task Force."""
     agora = _normalizar_agora(agora)
-    avaliados, criados = _descobrir_pedidos(service, store, agora)
+    avaliados, criados, importacao_inicial = _descobrir_pedidos(service, store, agora)
     store.salvar_ultimo_scan(agora)
+    if importacao_inicial:
+        store.marcar_janela_inicial_concluida(agora)
     verificados = _avaliar_prls(service, store, agora)
     return {
         "pedidos_avaliados": avaliados,

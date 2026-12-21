@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 CHAVE_PRLS = "taskforce:prls"
 CHAVE_EMAILS_AVALIADOS = "taskforce:processed_emails"
 CHAVE_ULTIMO_SCAN = "taskforce:ultimo_scan"
+CHAVE_JANELA_INICIAL_CONCLUIDA = "taskforce:janela_inicial_concluida"
 
 
 def _iso(quando):
@@ -45,6 +46,12 @@ class TaskForceStore:
 
     def salvar_ultimo_scan(self, quando):
         self.redis.set(CHAVE_ULTIMO_SCAN, _iso(quando))
+
+    def janela_inicial_concluida(self):
+        return bool(self.redis.get(CHAVE_JANELA_INICIAL_CONCLUIDA))
+
+    def marcar_janela_inicial_concluida(self, quando):
+        self.redis.set(CHAVE_JANELA_INICIAL_CONCLUIDA, _iso(quando))
 
     def obter(self, prl):
         bruto = self.redis.get(_chave_prl(prl))

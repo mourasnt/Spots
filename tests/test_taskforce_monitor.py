@@ -159,8 +159,9 @@ def test_descoberta_inicial_processa_apenas_taskforce_e_salva_checkpoint(redis_c
     query = gmail.list_calls[0]["q"]
     assert "from:operacao@3zx.com.br" in query
     assert 'subject:"Transferência Spot"' in query
-    assert f"after:{int((agora - timedelta(hours=48)).timestamp())}" in query
+    assert f"after:{int((agora - timedelta(days=90)).timestamp())}" in query
     assert store.obter_ultimo_scan() == agora
+    assert store.janela_inicial_concluida() is True
     assert [d["prl"] for d in store.listar()] == ["PRL-5057"]
     doc = store.obter("PRL-5057")
     assert doc["status"] == "aguardando_resposta"
@@ -169,11 +170,62 @@ def test_descoberta_inicial_processa_apenas_taskforce_e_salva_checkpoint(redis_c
     assert store.email_avaliado("msg-re") is True
 
 
+def test_descoberta_inicial_importa_emails_dos_ultimos_tres_meses(redis_client, agora):
+    store = TaskForceStore(redis_client)
+    gmail = FakeGmail()
+    antigo = agora - timedelta(days=80)
+    gmail.add_message(_pedido(msg_id="msg-antigo", thread_id="thread-antigo", recebido_em=antigo, prl="PRL-4001", rota="R-1"))
+    gmail.add_message(_pedido(msg_id="msg-recente", thread_id="thread-recente", recebido_em=agora - timedelta(hours=1), prl="PRL-4002", rota="R-2"))
+
+    resultado = processar_taskforce(gmail, store, agora)
+
+    query = gmail.list_calls[0]["q"]
+    assert f"after:{int((agora - timedelta(days=90)).timestamp())}" in query
+    assert resultado["pedidos_avaliados"] == 2
+    assert resultado["prls_criados"] == 2
+    assert store.obter("PRL-4001") is not None
+    assert store.obter("PRL-4002") is not None
+
+
+def test_checkpoint_existente_sem_janela_inicial_ainda_importa_tres_meses(redis_client, agora):
+    store = TaskForceStore(redis_client)
+    gmail = FakeGmail()
+    store.salvar_ultimo_scan(agora - timedelta(minutes=1))
+    gmail.add_message(_pedido(recebido_em=agora - timedelta(days=60)))
+
+    resultado = processar_taskforce(gmail, store, agora)
+
+    query = gmail.list_calls[0]["q"]
+    assert f"after:{int((agora - timedelta(days=90)).timestamp())}" in query
+    assert resultado["prls_criados"] == 1
+    assert store.obter("PRL-5057") is not None
+    assert store.janela_inicial_concluida() is True
+    assert store.obter_ultimo_scan() == agora
+
+
+def test_janela_inicial_roda_uma_vez_e_depois_usa_checkpoint(redis_client, agora):
+    store = TaskForceStore(redis_client)
+    gmail = FakeGmail()
+    gmail.add_message(_pedido(recebido_em=agora - timedelta(days=60)))
+    processar_taskforce(gmail, store, agora)
+    depois = agora + timedelta(minutes=2)
+
+    processar_taskforce(gmail, store, depois)
+
+    query_inicial = gmail.list_calls[0]["q"]
+    query_seguinte = gmail.list_calls[1]["q"]
+    assert f"after:{int((agora - timedelta(days=90)).timestamp())}" in query_inicial
+    assert f"after:{int((agora - timedelta(minutes=5)).timestamp())}" in query_seguinte
+    assert store.obter_ultimo_scan() == depois
+    assert store.janela_inicial_concluida() is True
+
+
 def test_catchup_usa_ultimo_scan_com_cinco_minutos_e_nao_reprocessa_avaliados(redis_client, agora):
     store = TaskForceStore(redis_client)
     gmail = FakeGmail()
     ultimo_scan = agora - timedelta(hours=3)
     store.salvar_ultimo_scan(ultimo_scan)
+    store.marcar_janela_inicial_concluida(ultimo_scan)
     gmail.add_message(_pedido(msg_id="msg-old", thread_id="thread-old", recebido_em=agora - timedelta(hours=4), prl="PRL-1"))
     store.marcar_email_avaliado("msg-old")
     gmail.add_message(_pedido(msg_id="msg-new", thread_id="thread-new", recebido_em=agora - timedelta(minutes=10), prl="PRL-2", rota="LSP-2"))
@@ -347,6 +399,7 @@ def test_erro_na_gmail_nao_salva_checkpoint_nem_marca_email(redis_client, agora)
         processar_taskforce(gmail, store, agora)
 
     assert store.obter_ultimo_scan() == checkpoint_anterior
+    assert store.janela_inicial_concluida() is False
     assert store.email_avaliado("msg-tf") is False
     assert store.obter("PRL-5057") is None
 

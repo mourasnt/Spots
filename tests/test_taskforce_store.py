@@ -143,3 +143,13 @@ def test_checkpoint_do_ultimo_scan_preserva_utc(redis_client):
     store.salvar_ultimo_scan(quando)
 
     assert store.obter_ultimo_scan() == quando
+
+
+def test_janela_inicial_concluida_marca_e_consulta(redis_client):
+    store = TaskForceStore(redis_client)
+    quando = datetime(2026, 12, 18, 15, 0, 0, 123000, tzinfo=timezone.utc)
+
+    assert store.janela_inicial_concluida() is False
+    store.marcar_janela_inicial_concluida(quando)
+
+    assert store.janela_inicial_concluida() is True
