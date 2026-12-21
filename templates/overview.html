@@ -20,7 +20,15 @@
   <div>
     <p>Resumo da operação Task Force e do monitor.</p>
   </div>
-  <span class="cell-sub" id="overview-updated" aria-live="polite"></span>
+  <div class="ov-header-tools">
+    <div class="tf-presets" id="ov-periodo" role="group" aria-label="Período da visão geral">
+      <button type="button" class="chip-button" data-ov-periodo="7" aria-pressed="false">7 dias</button>
+      <button type="button" class="chip-button is-active" data-ov-periodo="30" aria-pressed="true">30 dias</button>
+      <button type="button" class="chip-button" data-ov-periodo="90" aria-pressed="false">90 dias</button>
+      <button type="button" class="chip-button" data-ov-periodo="tudo" aria-pressed="false">Tudo</button>
+    </div>
+    <span class="cell-sub" id="overview-updated" aria-live="polite"></span>
+  </div>
 </div>
 
 <div class="tf-state" id="ov-loading" role="status">
@@ -35,75 +43,137 @@
 </div>
 
 <div id="ov-content" hidden>
-  <section class="metric-band" id="overview-kpis" aria-label="Indicadores do Task Force">
+  <section class="metric-band" id="overview-kpis" aria-label="Resumo do período">
     <article class="metric">
-      <span class="metric__label">Pedidos Task Force</span>
-      <strong class="metric__value" id="ov-total">—</strong>
-      <span class="metric__hint">histórico carregado</span>
+      <span class="metric__label">Pedidos</span>
+      <strong class="metric__value" id="ov-kpi-total">—</strong>
+      <span class="metric__hint" id="ov-hint-total">no período</span>
     </article>
     <article class="metric">
       <span class="metric__label">Taxa de aceite</span>
-      <strong class="metric__value" id="ov-taxa">—</strong>
-      <span class="metric__hint">dos pedidos encerrados</span>
+      <strong class="metric__value" id="ov-kpi-taxa">—</strong>
+      <span class="metric__hint" id="ov-hint-taxa">dos pedidos encerrados</span>
+    </article>
+    <article class="metric">
+      <span class="metric__label">Receita aceita</span>
+      <strong class="metric__value" id="ov-kpi-receita-aceita">—</strong>
+      <span class="metric__hint" id="ov-hint-receita-aceita">spots aceitos</span>
+    </article>
+    <article class="metric">
+      <span class="metric__label">Receita recusada</span>
+      <strong class="metric__value" id="ov-kpi-receita-recusada">—</strong>
+      <span class="metric__hint" id="ov-hint-receita-recusada">deixei de fazer</span>
+    </article>
+    <article class="metric">
+      <span class="metric__label">Margem aceita</span>
+      <strong class="metric__value" id="ov-kpi-margem-aceita">—</strong>
+      <span class="metric__hint" id="ov-hint-margem-aceita">% sobre a receita aceita</span>
     </article>
     <article class="metric">
       <span class="metric__label">Aguardando resposta</span>
-      <strong class="metric__value" id="ov-aguardando">—</strong>
-      <span class="metric__hint">dentro da janela de resposta</span>
-    </article>
-    <article class="metric">
-      <span class="metric__label">Último pedido recebido</span>
-      <strong class="metric__value metric__value--date" id="ov-ultimo">—</strong>
-      <span class="metric__hint" id="ov-ultimo-hint">—</span>
+      <strong class="metric__value" id="ov-kpi-aguardando">—</strong>
+      <span class="metric__hint" id="ov-hint-aguardando">dentro da janela de resposta</span>
     </article>
   </section>
 
-  <div class="overview-grid">
+  <div class="dashboard-grid">
+    <article class="panel chart-card chart-card--wide" id="ov-evolution">
+      <header class="panel__head">
+        <div>
+          <h2 class="panel__title">Evolução</h2>
+          <p class="panel__subtitle" id="ov-evolution-subtitle">Pedidos por dia</p>
+        </div>
+        <div class="panel__tools">
+          <div class="view-toggle" role="group" aria-label="Métrica da evolução">
+            <button type="button" class="segment is-active" data-ov-toggle="evolucao" data-ov-mode="pedidos" aria-pressed="true">Pedidos</button>
+            <button type="button" class="segment" data-ov-toggle="evolucao" data-ov-mode="receita" aria-pressed="false">Receita</button>
+            <button type="button" class="segment" data-ov-toggle="evolucao" data-ov-mode="margem" aria-pressed="false">Margem</button>
+          </div>
+          <div id="ov-evolution-legend" class="chart-legend" aria-label="Legenda"></div>
+        </div>
+      </header>
+      <div class="panel__body">
+        <p class="chart-warning" id="ov-evolution-warning" hidden role="status"></p>
+        <div id="ov-chart-evolution" class="chart" role="img" aria-label="Evolução dos pedidos no período"></div>
+      </div>
+    </article>
+
+    <article class="panel chart-card chart-card--status" id="ov-status">
+      <header class="panel__head">
+        <div>
+          <h2 class="panel__title">Composição por status</h2>
+          <p class="panel__subtitle" id="ov-status-subtitle">Distribuição dos pedidos no recorte</p>
+        </div>
+        <div class="panel__tools">
+          <div class="view-toggle" role="group" aria-label="Métrica da composição por status">
+            <button type="button" class="segment is-active" data-ov-toggle="status" data-ov-mode="pedidos" aria-pressed="true">Pedidos</button>
+            <button type="button" class="segment" data-ov-toggle="status" data-ov-mode="receita" aria-pressed="false">Receita</button>
+            <button type="button" class="segment" data-ov-toggle="status" data-ov-mode="margem" aria-pressed="false">Margem</button>
+          </div>
+        </div>
+      </header>
+      <div class="panel__body">
+        <p class="chart-warning" id="ov-status-warning" hidden role="status"></p>
+        <div id="ov-chart-status" class="chart chart--donut" role="img" aria-label="Composição por status"></div>
+      </div>
+    </article>
+  </div>
+
+  <div class="overview-grid overview-grid--decision">
+    <section class="panel overview-orders" id="ov-oportunidades" aria-label="Onde está a margem recusada">
+      <header class="orders-panel__head">
+        <div>
+          <h2 class="panel__title">Onde está a margem recusada</h2>
+          <p class="panel__subtitle">Top 5 origens × veículos por margem recusada. Abra um no Task Force para filtrar a análise.</p>
+        </div>
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('taskforce_dashboard') }}">Abrir Task Force</a>
+      </header>
+      <div id="ov-oportunidades-list" class="opportunity-list"></div>
+    </section>
+
     <section class="panel overview-orders" id="recent-orders" aria-label="Últimos pedidos Task Force">
       <header class="orders-panel__head">
         <div>
           <h2 class="panel__title">Últimos pedidos</h2>
-          <p class="panel__subtitle">Os seis pedidos mais recentes. Abra um para ver a análise completa.</p>
+          <p class="panel__subtitle">Os cinco mais recentes. Abra um para ver a análise completa.</p>
         </div>
-        <a class="btn btn-ghost btn-sm" href="{{ url_for('taskforce_dashboard') }}">Abrir análise</a>
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('taskforce_dashboard') }}?periodo=tudo">Abrir análise</a>
       </header>
-      <div id="overview-recent-list" class="recent-list"></div>
+      <div id="ov-recent-list" class="recent-list"></div>
     </section>
-
-    <aside class="panel" id="monitor-panel" aria-label="Monitor e dados">
-      <header class="panel__head">
-        <div>
-          <h2 class="panel__title">Monitor e dados</h2>
-          <p class="panel__subtitle">Estado do processamento agora</p>
-        </div>
-      </header>
-      <div class="panel__body">
-        <dl class="health-list">
-          <div class="health-row">
-            <dt>Redis</dt>
-            <dd id="health-redis"><span class="status-dot" aria-hidden="true"></span>Verificando…</dd>
-          </div>
-          <div class="health-row">
-            <dt>Origens configuradas</dt>
-            <dd id="health-origens">—</dd>
-          </div>
-          <div class="health-row">
-            <dt>Spots regulares processados</dt>
-            <dd id="health-spots">—</dd>
-          </div>
-          <div class="health-row">
-            <dt>Task Force em acompanhamento</dt>
-            <dd id="health-acompanhamento">—</dd>
-          </div>
-          <div class="health-row">
-            <dt>Último scan Task Force</dt>
-            <dd id="health-ultimo-scan">—</dd>
-          </div>
-        </dl>
-        <a class="btn btn-primary btn-block" href="{{ url_for('taskforce_dashboard') }}">Abrir análise Task Force</a>
-      </div>
-    </aside>
   </div>
+
+  <details class="panel monitor-details" id="monitor-panel" aria-label="Monitor e dados">
+    <summary class="monitor-details__summary">
+      <span>Monitor e dados</span>
+      <span class="cell-sub">Estado do processamento agora</span>
+    </summary>
+    <div class="panel__body">
+      <dl class="health-list">
+        <div class="health-row">
+          <dt>Redis</dt>
+          <dd id="health-redis"><span class="status-dot" aria-hidden="true"></span>Verificando…</dd>
+        </div>
+        <div class="health-row">
+          <dt>Origens configuradas</dt>
+          <dd id="health-origens">—</dd>
+        </div>
+        <div class="health-row">
+          <dt>Spots regulares processados</dt>
+          <dd id="health-spots">—</dd>
+        </div>
+        <div class="health-row">
+          <dt>Task Force em acompanhamento</dt>
+          <dd id="health-acompanhamento">—</dd>
+        </div>
+        <div class="health-row">
+          <dt>Último scan Task Force</dt>
+          <dd id="health-ultimo-scan">—</dd>
+        </div>
+      </dl>
+      <a class="btn btn-primary btn-block" href="{{ url_for('taskforce_dashboard') }}">Abrir análise Task Force</a>
+    </div>
+  </details>
 </div>
 {% endblock %}
 

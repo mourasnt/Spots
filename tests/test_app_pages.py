@@ -135,14 +135,26 @@ def test_visao_geral_renderiza_marcadores_e_overview_js(pagina_app):
 
     for marcador in (
         'id="overview-kpis"',
+        'id="ov-periodo"',
+        'data-ov-periodo="30"',
+        'id="ov-evolution"',
+        'id="ov-status"',
+        'id="ov-oportunidades"',
+        'id="ov-kpi-receita-aceita"',
+        'id="ov-kpi-receita-recusada"',
+        'id="ov-kpi-margem-aceita"',
         'id="recent-orders"',
+        'id="ov-recent-list"',
         'id="monitor-panel"',
         "js/overview.js",
         "js/taskforce-core.js",
         "Últimos pedidos",
+        "Onde está a margem recusada",
         "Monitor e dados",
     ):
         assert marcador in pagina
+    assert 'id="chart-heatmap"' not in pagina
+    assert "Custo motorista" not in pagina
 
 
 def test_paginas_autenticadas_renderizam_titulos(pagina_app):
