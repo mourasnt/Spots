@@ -187,6 +187,14 @@ def test_resolver_valor_rota_prioriza_email_mesmo_com_tabela_disponivel():
         "valor_spot": 1234.56,
         "valor_spot_fonte": "email",
         "valor_spot_status": "ok",
+        "veiculo_tabela": "Truck",
+        "custo_motorista": 800.0,
+        "margem_spot": 434.56,
+        "margem_spot_percentual": 35.2,
+        "posicao_ranking": "Target SPOT",
+        "status_distancia": "Curta distância",
+        "faixa_km_inicio": 0.0,
+        "faixa_km_fim": 50.0,
     }
 
 
@@ -202,6 +210,14 @@ def test_resolver_valor_rota_usa_tabela_quando_frete_e_conforme_tabela():
         "valor_spot": 1100.0,
         "valor_spot_fonte": "tabela",
         "valor_spot_status": "ok",
+        "veiculo_tabela": "Truck",
+        "custo_motorista": 800.0,
+        "margem_spot": 300.0,
+        "margem_spot_percentual": 27.27,
+        "posicao_ranking": "Target SPOT",
+        "status_distancia": "Curta distância",
+        "faixa_km_inicio": 0.0,
+        "faixa_km_fim": 50.0,
     }
 
 
@@ -226,6 +242,14 @@ def test_resolver_valor_rota_sem_provedor_marca_tabela_indisponivel():
         "valor_spot": None,
         "valor_spot_fonte": None,
         "valor_spot_status": "tabela_indisponivel",
+        "veiculo_tabela": None,
+        "custo_motorista": None,
+        "margem_spot": None,
+        "margem_spot_percentual": None,
+        "posicao_ranking": None,
+        "status_distancia": None,
+        "faixa_km_inicio": None,
+        "faixa_km_fim": None,
     }
 
 
@@ -237,6 +261,126 @@ def test_resolver_valor_rota_marca_indisponivel_quando_loader_falha_sem_cache():
     rota = {"perfil_veiculo": "TRUCK", "km_rota": "40", "valor_frete": "Conforme tabela"}
 
     assert resolver_valor_rota(rota, provedor)["valor_spot_status"] == "tabela_indisponivel"
+
+
+def test_resolver_valor_rota_email_menor_que_custo_gera_margem_negativa():
+    provedor = ProvedorValoresTabela(lambda: [faixa(veiculo="Truck", valor=1000.0, custo=800.0)])
+    rota = {
+        "perfil_veiculo": "TRUCK",
+        "km_rota": "40",
+        "valor_frete": "R$ 500,00",
+    }
+
+    resultado = resolver_valor_rota(rota, provedor)
+
+    assert resultado["valor_spot"] == 500.0
+    assert resultado["custo_motorista"] == 800.0
+    assert resultado["margem_spot"] == -300.0
+    assert resultado["margem_spot_percentual"] == -60.0
+
+
+def test_resolver_valor_rota_email_sem_tabela_mantem_campos_de_tabela_nulos():
+    rota = {
+        "perfil_veiculo": "TRUCK",
+        "km_rota": "40",
+        "valor_frete": "R$ 500,00",
+    }
+
+    resultado = resolver_valor_rota(rota, None)
+
+    assert resultado["valor_spot"] == 500.0
+    assert resultado["valor_spot_fonte"] == "email"
+    assert resultado["valor_spot_status"] == "ok"
+    for campo in (
+        "veiculo_tabela",
+        "custo_motorista",
+        "margem_spot",
+        "margem_spot_percentual",
+        "posicao_ranking",
+        "status_distancia",
+        "faixa_km_inicio",
+        "faixa_km_fim",
+    ):
+        assert resultado[campo] is None
+
+
+def test_resolver_valor_rota_email_sem_km_mantem_campos_de_tabela_nulos():
+    provedor = ProvedorValoresTabela(lambda: [faixa(veiculo="Truck", valor=1000.0)])
+    rota = {
+        "perfil_veiculo": "TRUCK",
+        "km_rota": "",
+        "valor_frete": "R$ 500,00",
+    }
+
+    resultado = resolver_valor_rota(rota, provedor)
+
+    assert resultado["valor_spot"] == 500.0
+    assert resultado["valor_spot_fonte"] == "email"
+    assert resultado["valor_spot_status"] == "ok"
+    assert resultado["custo_motorista"] is None
+    assert resultado["margem_spot"] is None
+    assert resultado["margem_spot_percentual"] is None
+    assert resultado["veiculo_tabela"] is None
+    assert resultado["faixa_km_inicio"] is None
+
+
+def test_resolver_valor_rota_tabela_sem_custo_mantem_margem_nula():
+    provedor = ProvedorValoresTabela(
+        lambda: [faixa(veiculo="Truck", valor=1100.0, custo=None)]
+    )
+    rota = {
+        "perfil_veiculo": "TRUCK",
+        "km_rota": "40",
+        "valor_frete": "Conforme tabela",
+    }
+
+    resultado = resolver_valor_rota(rota, provedor)
+
+    assert resultado["valor_spot"] == 1100.0
+    assert resultado["valor_spot_fonte"] == "tabela"
+    assert resultado["valor_spot_status"] == "ok"
+    assert resultado["veiculo_tabela"] == "Truck"
+    assert resultado["custo_motorista"] is None
+    assert resultado["margem_spot"] is None
+    assert resultado["margem_spot_percentual"] is None
+    assert resultado["posicao_ranking"] == "Target SPOT"
+    assert resultado["status_distancia"] == "Curta distância"
+    assert resultado["faixa_km_inicio"] == 0.0
+    assert resultado["faixa_km_fim"] == 50.0
+
+
+@pytest.mark.parametrize(
+    "veiculo,km,esperado",
+    [
+        ("BITREM", "40", "sem_correspondencia"),
+        ("TRUCK", None, "sem_km"),
+        ("TRUCK", "3001", "km_fora_faixa"),
+    ],
+)
+def test_resolver_valor_rota_falha_da_tabela_sem_email_mantem_campos_nulos(veiculo, km, esperado):
+    provedor = ProvedorValoresTabela(lambda: [faixa(veiculo="Truck", valor=1100.0)])
+    rota = {
+        "perfil_veiculo": veiculo,
+        "km_rota": km,
+        "valor_frete": "Conforme tabela",
+    }
+
+    resultado = resolver_valor_rota(rota, provedor)
+
+    assert resultado["valor_spot"] is None
+    assert resultado["valor_spot_fonte"] is None
+    assert resultado["valor_spot_status"] == esperado
+    for campo in (
+        "veiculo_tabela",
+        "custo_motorista",
+        "margem_spot",
+        "margem_spot_percentual",
+        "posicao_ranking",
+        "status_distancia",
+        "faixa_km_inicio",
+        "faixa_km_fim",
+    ):
+        assert resultado[campo] is None
 
 
 def test_provedor_cacheia_leitura_e_mantem_ultima_leitura_boa_em_falha():
@@ -307,6 +451,8 @@ def test_enriquecer_documentos_copia_docs_e_rotas_sem_mutar_originais():
 
     assert resultado[0]["rotas"][0]["valor_spot"] == 1100.0
     assert resultado[0]["rotas"][0]["valor_spot_fonte"] == "tabela"
+    assert resultado[0]["rotas"][0]["custo_motorista"] == 800.0
+    assert resultado[0]["rotas"][0]["margem_spot"] == 300.0
     assert "valor_spot" not in docs[0]["rotas"][0]
     assert resultado[0] is not docs[0]
     assert resultado[0]["rotas"][0] is not docs[0]["rotas"][0]
@@ -441,6 +587,14 @@ def test_api_enriquece_itens_com_provedor_e_nao_altera_redis(redis_client):
     assert rota["valor_spot"] == 1100.0
     assert rota["valor_spot_fonte"] == "tabela"
     assert rota["valor_spot_status"] == "ok"
+    assert rota["veiculo_tabela"] == "Truck"
+    assert rota["custo_motorista"] == 800.0
+    assert rota["margem_spot"] == 300.0
+    assert rota["margem_spot_percentual"] == 27.27
+    assert rota["posicao_ranking"] == "Target SPOT"
+    assert rota["status_distancia"] == "Curta distância"
+    assert rota["faixa_km_inicio"] == 0.0
+    assert rota["faixa_km_fim"] == 50.0
 
     salvo = store.obter("PRL-5057")
     assert "valor_spot" not in salvo["rotas"][0]

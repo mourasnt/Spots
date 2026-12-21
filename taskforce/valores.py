@@ -374,63 +374,68 @@ def _valor_do_email(rota):
     return None
 
 
-def _resolver_email(rota):
+def _resultado_rota(rota, indice):
+    """Combina valor de e-mail e faixa de KM no resultado completo da rota."""
     valor_email = _valor_do_email(rota)
-    if valor_email is None:
-        return None
-    return {
-        "valor_spot": valor_email,
-        "valor_spot_fonte": "email",
-        "valor_spot_status": STATUS_OK,
-    }
-
-
-def _resolver_tabela(rota, indice):
     if indice is None:
-        return {
-            "valor_spot": None,
-            "valor_spot_fonte": None,
-            "valor_spot_status": STATUS_TABELA_INDISPONIVEL,
-        }
-    faixa, status = indice.resolver(
-        rota.get("perfil_veiculo"),
-        rota.get("km_rota"),
-    )
-    valor = faixa.valor if faixa is not None else None
+        faixa, status_tabela = None, STATUS_TABELA_INDISPONIVEL
+    else:
+        faixa, status_tabela = indice.resolver(
+            rota.get("perfil_veiculo"),
+            rota.get("km_rota"),
+        )
+
+    if valor_email is not None:
+        valor_spot = valor_email
+        valor_spot_fonte = "email"
+        valor_spot_status = STATUS_OK
+    else:
+        valor_spot = faixa.valor if faixa is not None else None
+        valor_spot_fonte = "tabela" if status_tabela == STATUS_OK else None
+        valor_spot_status = status_tabela
+
+    custo_motorista = faixa.custo if faixa is not None else None
+    margem_spot = None
+    margem_spot_percentual = None
+    if valor_spot is not None and custo_motorista is not None:
+        margem_spot = round(valor_spot - custo_motorista, 2)
+        if valor_spot > 0:
+            margem_spot_percentual = round(margem_spot / valor_spot * 100, 2)
+
     return {
-        "valor_spot": valor,
-        "valor_spot_fonte": "tabela" if status == STATUS_OK else None,
-        "valor_spot_status": status,
+        "valor_spot": valor_spot,
+        "valor_spot_fonte": valor_spot_fonte,
+        "valor_spot_status": valor_spot_status,
+        "veiculo_tabela": faixa.veiculo if faixa is not None else None,
+        "custo_motorista": custo_motorista,
+        "margem_spot": margem_spot,
+        "margem_spot_percentual": margem_spot_percentual,
+        "posicao_ranking": faixa.ranking if faixa is not None else None,
+        "status_distancia": faixa.status_distancia if faixa is not None else None,
+        "faixa_km_inicio": faixa.km_inicio if faixa is not None else None,
+        "faixa_km_fim": faixa.km_fim if faixa is not None else None,
     }
+
+
+def _obter_indice(provedor, forcar=False):
+    if provedor is None:
+        return None
+    try:
+        return provedor.obter_indice(forcar=forcar)
+    except Exception:
+        return None
 
 
 def resolver_valor_rota(rota, provedor=None, forcar=False):
-    """Resolve o valor de uma rota: e-mail tem prioridade, depois a faixa de KM."""
+    """Resolve valor, custo, margem e faixa de uma rota; e-mail tem prioridade."""
     rota = rota if isinstance(rota, dict) else {}
-    por_email = _resolver_email(rota)
-    if por_email is not None:
-        return por_email
-
-    if provedor is None:
-        return _resolver_tabela(rota, None)
-
-    try:
-        indice = provedor.obter_indice(forcar=forcar)
-    except Exception:
-        indice = None
-    return _resolver_tabela(rota, indice)
+    indice = _obter_indice(provedor, forcar=forcar)
+    return _resultado_rota(rota, indice)
 
 
 def enriquecer_documentos(docs, provedor=None, forcar=False):
     """Devolve cópias dos documentos com os campos de valor em cada rota."""
-    indice_forcado = None
-    usou_forcado = False
-    if forcar and provedor is not None:
-        usou_forcado = True
-        try:
-            indice_forcado = provedor.obter_indice(forcar=True)
-        except Exception:
-            indice_forcado = None
+    indice = _obter_indice(provedor, forcar=forcar)
 
     resultado = []
     for doc in docs or []:
@@ -438,14 +443,7 @@ def enriquecer_documentos(docs, provedor=None, forcar=False):
         rotas = []
         for rota in doc.get("rotas") or []:
             rota_copia = dict(rota) if isinstance(rota, dict) else {}
-            por_email = _resolver_email(rota_copia)
-            if por_email is not None:
-                campos_valor = por_email
-            elif usou_forcado:
-                campos_valor = _resolver_tabela(rota_copia, indice_forcado)
-            else:
-                campos_valor = resolver_valor_rota(rota_copia, provedor=provedor, forcar=False)
-            rota_copia.update(campos_valor)
+            rota_copia.update(_resultado_rota(rota_copia, indice))
             rotas.append(rota_copia)
         copia["rotas"] = rotas
         resultado.append(copia)
