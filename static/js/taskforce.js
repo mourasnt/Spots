@@ -11,8 +11,6 @@
     { key: "aguardando_resposta", label: "Aguardando resposta", color: "#B7791F" },
   ];
   const STATUS_ORDER = { aceito: 0, aguardando_resposta: 1, nao_aceito: 2 };
-  const DIAS_SEMANA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
-  const FAIXAS_HORARIO = ["00–03", "04–07", "08–11", "12–15", "16–19", "20–23"];
 
   const state = {
     all: [],
@@ -20,12 +18,14 @@
     periodo: "90",
     de: "",
     ate: "",
+    veiculo: "",
+    origem: "",
     q: "",
     selectedPrl: "",
     sort: "recebido_em",
     dir: "desc",
     page: 1,
-    modo: { evolucao: "pedidos", status: "pedidos", rotas: "pedidos" },
+    modo: { evolucao: "pedidos", status: "pedidos", oportunidades: "origem_veiculo" },
   };
 
   let loading = false;
@@ -112,8 +112,12 @@
       ? params.get("status")
       : "todos";
     state.q = (params.get("q") || "").trim();
+    state.veiculo = core.chaveVeiculo(params.get("veiculo"));
+    state.origem = core.chaveOrigem(params.get("origem"));
     state.selectedPrl = params.get("prl") || "";
-    state.sort = ["recebido_em", "prl", "status", "valor"].includes(params.get("sort"))
+    state.sort = ["recebido_em", "prl", "status", "valor", "custo", "margem"].includes(
+      params.get("sort")
+    )
       ? params.get("sort")
       : "recebido_em";
     state.dir = params.get("dir") === "asc" ? "asc" : "desc";
@@ -136,9 +140,13 @@
     const deInput = byId("tf-de");
     const ateInput = byId("tf-ate");
     const searchInput = byId("tf-search");
+    const veiculoSelect = byId("tf-veiculo");
+    const origemSelect = byId("tf-origem");
     if (deInput) deInput.value = state.de;
     if (ateInput) ateInput.value = state.ate;
     if (searchInput) searchInput.value = state.q;
+    if (veiculoSelect) veiculoSelect.value = state.veiculo || "";
+    if (origemSelect) origemSelect.value = state.origem || "";
     document.querySelectorAll("[data-periodo]").forEach(function (button) {
       const active = button.dataset.periodo === state.periodo;
       button.classList.toggle("is-active", active);
@@ -149,6 +157,31 @@
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-pressed", String(active));
     });
+  }
+
+  function popularFiltros() {
+    const opcoes = core.opcoesFiltro(state.all);
+    const configs = [
+      { id: "tf-veiculo", itens: opcoes.veiculos, chaveEstado: "veiculo" },
+      { id: "tf-origem", itens: opcoes.origens, chaveEstado: "origem" },
+    ];
+    configs.forEach(function (config) {
+      const select = byId(config.id);
+      if (!select) return;
+      select.innerHTML =
+        '<option value="">Todos</option>' +
+        config.itens
+          .map(
+            (item) =>
+              `<option value="${ui.escapeHtml(item.chave)}">${ui.escapeHtml(item.rotulo)}</option>`
+          )
+          .join("");
+      const atual = state[config.chaveEstado] || "";
+      const existe = config.itens.some((item) => item.chave === atual);
+      if (atual && !existe) state[config.chaveEstado] = "";
+      select.value = state[config.chaveEstado] || "";
+    });
+    syncFilterControls();
   }
 
   function syncSortIndicators() {
@@ -179,6 +212,8 @@
       if (state.ate) params.set("ate", state.ate);
     }
     if (state.status !== "todos") params.set("status", state.status);
+    if (state.veiculo) params.set("veiculo", state.veiculo);
+    if (state.origem) params.set("origem", state.origem);
     if (state.q) params.set("q", state.q);
     if (state.selectedPrl) params.set("prl", state.selectedPrl);
     if (state.sort !== "recebido_em") params.set("sort", state.sort);
@@ -246,21 +281,55 @@
   }
 
   function renderValoresKpis(valores) {
-    const semValores = valores.rotasComValor === 0;
-    byId("kpi-valor-total").textContent = semValores ? "—" : formatCurrency(valores.valorTotal);
-    byId("kpi-valor-aceito").textContent = semValores ? "—" : formatCurrency(valores.valorAceito);
-    byId("kpi-valor-nao-aceito").textContent = semValores ? "—" : formatCurrency(valores.valorNaoAceito);
-    byId("kpi-valor-aguardando").textContent = semValores ? "—" : formatCurrency(valores.valorAguardando);
-    byId("kpi-valor-medio").textContent = semValores ? "—" : formatCurrency(valores.mediaPorSpot);
+    const semValor = valores.rotasComValor === 0;
+    const semMargem = valores.rotasComMargem === 0;
+    byId("kpi-receita-total").textContent = semValor ? "—" : formatCurrency(valores.valorTotal);
+    byId("kpi-receita-aceita").textContent = semValor ? "—" : formatCurrency(valores.valorAceito);
+    byId("kpi-receita-recusada").textContent = semValor ? "—" : formatCurrency(valores.valorNaoAceito);
+    byId("kpi-custo-total").textContent = semMargem ? "—" : formatCurrency(valores.custoTotal);
+    byId("kpi-margem").textContent = semMargem ? "—" : formatCurrency(valores.margemTotal);
+    byId("kpi-ticket-medio").textContent = semValor ? "—" : formatCurrency(valores.mediaPorSpot);
 
-    const hint = byId("kpi-valor-total-hint");
-    if (!hint) return;
-    if (!valores.totalRotas) {
-      hint.textContent = "sem rotas no recorte";
-    } else if (semValores) {
-      hint.textContent = `0 de ${numberFormatter.format(valores.totalRotas)} spots com valor — veículo ou KM sem correspondência na tabela de frete`;
-    } else {
-      hint.textContent = `${numberFormatter.format(valores.rotasComValor)} de ${numberFormatter.format(valores.totalRotas)} spots com valor (${formatPercent(valores.cobertura)})`;
+    const hintTotal = byId("kpi-receita-total-hint");
+    if (hintTotal) {
+      if (!valores.totalRotas) {
+        hintTotal.textContent = "sem rotas no recorte";
+      } else if (semValor) {
+        hintTotal.textContent = `0 de ${numberFormatter.format(valores.totalRotas)} spots com valor — veículo ou KM sem correspondência na tabela de frete`;
+      } else {
+        const emAberto =
+          valores.valorAguardando > 0
+            ? ` · ${formatCurrency(valores.valorAguardando)} em aberto`
+            : "";
+        hintTotal.textContent = `${numberFormatter.format(valores.rotasComValor)} de ${numberFormatter.format(valores.totalRotas)} spots com valor (${formatPercent(valores.cobertura)})${emAberto}`;
+      }
+    }
+
+    const hintCusto = byId("kpi-custo-total-hint");
+    if (hintCusto) {
+      if (!valores.totalRotas) {
+        hintCusto.textContent = "sem rotas no recorte";
+      } else if (semMargem) {
+        hintCusto.textContent = "sem custo na tabela para as rotas do recorte";
+      } else {
+        hintCusto.textContent = `${numberFormatter.format(valores.rotasComMargem)} de ${numberFormatter.format(valores.totalRotas)} spots com custo`;
+      }
+    }
+
+    const hintMargem = byId("kpi-margem-hint");
+    if (hintMargem) {
+      if (!valores.totalRotas) {
+        hintMargem.textContent = "sem rotas no recorte";
+      } else if (semMargem) {
+        hintMargem.textContent = "sem margem na tabela para as rotas do recorte";
+      } else {
+        hintMargem.textContent = `${formatPercent(valores.margemPercentual != null ? valores.margemPercentual / 100 : null)} sobre a receita das rotas com margem`;
+      }
+    }
+
+    const hintTicket = byId("kpi-ticket-medio-hint");
+    if (hintTicket) {
+      hintTicket.textContent = semValor ? "sem spots com valor" : "por spot com valor";
     }
   }
 
@@ -282,7 +351,12 @@
       return;
     }
 
-    const docsComp = core.filtrarPedidos(state.all, { status: state.status, q: state.q });
+    const docsComp = core.filtrarPedidos(state.all, {
+      status: state.status,
+      veiculo: state.veiculo,
+      origem: state.origem,
+      q: state.q,
+    });
     const comp = core.compararPeriodoAnterior(docsComp, dias, ref);
 
     if (comp.variacaoTotal == null) {
@@ -369,12 +443,28 @@
     return `<div class="chart-empty"><span>${ui.escapeHtml(message)}</span></div>`;
   }
 
+  function textoMargensNegativas(negativas, incluidaNoRanking) {
+    if (negativas <= 0) return "";
+    if (incluidaNoRanking) {
+      return negativas === 1
+        ? "1 rota com margem negativa no período (incluída no ranking, sem barra)."
+        : `${numberFormatter.format(negativas)} rotas com margem negativa no período (incluídas no ranking, sem barra).`;
+    }
+    return negativas === 1
+      ? "1 rota com margem negativa fora do gráfico."
+      : `${numberFormatter.format(negativas)} rotas com margem negativa fora do gráfico.`;
+  }
+
   function renderEvolution(filtered) {
-    const modoReais = state.modo.evolucao === "reais";
+    const modo = ["pedidos", "receita", "custo", "margem"].includes(state.modo.evolucao)
+      ? state.modo.evolucao
+      : "pedidos";
+    const financeiro = modo !== "pedidos";
     const subtitulo = byId("evolution-subtitle");
     const legenda = byId("evolution-legend");
     const container = byId("chart-evolution");
     const tableWrap = byId("evolution-table");
+    const warning = byId("evolution-warning");
 
     let intervalo = periodoEmDias();
     if (!intervalo && filtered.length) {
@@ -385,17 +475,26 @@
       if (datas.length) intervalo = diffDaysInclusive(datas[0], datas[datas.length - 1]);
     }
     const granularidade = intervalo && intervalo > 31 ? "semana" : "dia";
+    const unidade = granularidade === "semana" ? "semana" : "dia";
+
     if (subtitulo) {
-      if (modoReais) {
-        subtitulo.textContent = granularidade === "semana" ? "Valor dos spots por semana" : "Valor dos spots por dia";
-      } else {
-        subtitulo.textContent = granularidade === "semana" ? "Pedidos por semana" : "Pedidos por dia";
-      }
+      const subtitulos = {
+        pedidos: `Pedidos por ${unidade}`,
+        receita: `Receita dos spots por ${unidade}`,
+        custo: `Custo motorista por ${unidade}`,
+        margem: `Margem dos spots por ${unidade}`,
+      };
+      subtitulo.textContent = subtitulos[modo];
     }
 
-    const serie = modoReais
-      ? core.agruparSerieValores(filtered, granularidade)
-      : core.agruparSerie(filtered, granularidade);
+    const negativas = modo === "margem" ? core.contarMargensNegativas(filtered) : 0;
+    if (warning) {
+      const texto = textoMargensNegativas(negativas, false);
+      warning.textContent = texto;
+      warning.hidden = !texto;
+    }
+
+    const serie = core.agruparSerieMetrica(filtered, granularidade, modo);
     if (legenda) {
       legenda.innerHTML = STATUS_LIST.map(
         (item) =>
@@ -407,25 +506,25 @@
       if (tableWrap) tableWrap.innerHTML = "";
       return;
     }
-    if (modoReais && !serie.some((ponto) => ponto.total > 0)) {
-      container.innerHTML = emptyChart("Sem valores mapeados no período.");
+    if (financeiro && !serie.some((ponto) => ponto.total > 0)) {
+      container.innerHTML = emptyChart(
+        modo === "margem" ? "Sem margem no período." : "Sem valores mapeados no período."
+      );
       if (tableWrap) tableWrap.innerHTML = "";
       return;
     }
 
     const W = 780;
     const H = 270;
-    const margem = { top: 22, right: 14, bottom: 38, left: modoReais ? 64 : 40 };
+    const margem = { top: 22, right: 14, bottom: 38, left: financeiro ? 64 : 40 };
     const plotW = W - margem.left - margem.right;
     const plotH = H - margem.top - margem.bottom;
-    const maxValor = Math.max(...serie.map((p) => p.total), modoReais ? 0.01 : 1);
+    const maxValor = Math.max(...serie.map((p) => p.total), financeiro ? 0.01 : 1);
     const escala = escalaY(maxValor);
     const slot = plotW / serie.length;
     const barW = Math.max(4, Math.min(30, slot * 0.58));
     const yBase = margem.top + plotH;
-    const descricao = modoReais
-      ? `Evolução do valor dos spots por ${granularidade === "semana" ? "semana" : "dia"}`
-      : `Evolução dos pedidos por ${granularidade === "semana" ? "semana" : "dia"}`;
+    const descricao = `Evolução de ${subtitulo ? subtitulo.textContent.toLowerCase() : "pedidos"}`;
 
     const partes = [
       `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${ui.escapeHtml(descricao)}">`,
@@ -437,7 +536,7 @@
         `<line x1="${margem.left}" y1="${y.toFixed(1)}" x2="${W - margem.right}" y2="${y.toFixed(1)}" stroke="#E3EAF4" stroke-width="1"/>`
       );
       partes.push(
-        `<text x="${margem.left - 8}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="10" fill="#7A879E">${ui.escapeHtml(modoReais ? formatCurrencyCompact(tick) : tick)}</text>`
+        `<text x="${margem.left - 8}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="10" fill="#7A879E">${ui.escapeHtml(financeiro ? formatCurrencyCompact(tick) : tick)}</text>`
       );
     });
 
@@ -445,7 +544,7 @@
 
     serie.forEach(function (ponto, indice) {
       const x = margem.left + slot * indice + (slot - barW) / 2;
-      const tooltip = modoReais
+      const tooltip = financeiro
         ? `${ponto.rotulo} · Total ${formatCurrency(ponto.total)} · Aceitos ${formatCurrency(ponto.aceito)} · Não aceitos ${formatCurrency(ponto.naoAceito)} · Aguardando ${formatCurrency(ponto.aguardando)}`
         : `${ponto.rotulo} · Total ${ponto.total} · Aceitos ${ponto.aceito} · Não aceitos ${ponto.naoAceito} · Aguardando ${ponto.aguardando}`;
       let cursorY = yBase;
@@ -468,9 +567,9 @@
 
       if (serie.length <= 14) {
         const alturaTotalBarra = (ponto.total / escala.top) * plotH;
-        const rotuloTotal = modoReais ? formatCurrencyCompact(ponto.total) : ponto.total;
+        const rotuloTotal = financeiro ? formatCurrencyCompact(ponto.total) : ponto.total;
         partes.push(
-          `<text x="${(x + barW / 2).toFixed(1)}" y="${(yBase - alturaTotalBarra - 6).toFixed(1)}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="${modoReais ? 9 : 10}" font-weight="600" fill="#2F3C5A">${ui.escapeHtml(rotuloTotal)}</text>`
+          `<text x="${(x + barW / 2).toFixed(1)}" y="${(yBase - alturaTotalBarra - 6).toFixed(1)}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="${financeiro ? 9 : 10}" font-weight="600" fill="#2F3C5A">${ui.escapeHtml(rotuloTotal)}</text>`
         );
       }
 
@@ -488,7 +587,7 @@
     container.innerHTML = partes.join("");
 
     if (tableWrap) {
-      const formatar = modoReais ? formatCurrency : (valor) => valor;
+      const formatar = financeiro ? formatCurrency : (valor) => valor;
       const linhas = serie
         .map(
           (p) =>
@@ -503,38 +602,41 @@
   function renderStatus(filtered) {
     const container = byId("chart-status");
     const subtitle = byId("status-subtitle");
-    const modoReais = state.modo.status === "reais";
-    const resumo = core.resumir(filtered);
-    if (subtitle) {
-      subtitle.textContent = modoReais
-        ? "Valor dos spots por status no recorte"
-        : "Distribuição dos pedidos no recorte";
+    const warning = byId("status-warning");
+    const modo = ["pedidos", "receita", "margem"].includes(state.modo.status)
+      ? state.modo.status
+      : "pedidos";
+    const financeiro = modo !== "pedidos";
+    const subtitulos = {
+      pedidos: "Distribuição dos pedidos no recorte",
+      receita: "Receita dos spots por status no recorte",
+      margem: "Margem dos spots por status no recorte",
+    };
+    if (subtitle) subtitle.textContent = subtitulos[modo];
+
+    const negativas = modo === "margem" ? core.contarMargensNegativas(filtered) : 0;
+    if (warning) {
+      const texto = textoMargensNegativas(negativas, false);
+      warning.textContent = texto;
+      warning.hidden = !texto;
     }
-    if (!resumo.total) {
+
+    if (!filtered.length) {
       container.innerHTML = emptyChart("Sem pedidos para distribuir por status.");
       return;
     }
-
-    const resumoValores = modoReais ? core.resumirValores(filtered) : null;
-    const total = modoReais ? resumoValores.valorTotal : resumo.total;
-    if (modoReais && total <= 0) {
-      container.innerHTML = emptyChart("Sem valores mapeados no período.");
+    const dist = core.distribuicaoStatus(filtered, modo);
+    const total = dist.total;
+    if (financeiro && total <= 0) {
+      container.innerHTML = emptyChart(
+        modo === "margem" ? "Sem margem no período." : "Sem valores mapeados no período."
+      );
       return;
     }
 
+    const valores = dist.valores;
     const raio = 70;
     const circunferencia = 2 * Math.PI * raio;
-    const valores = modoReais
-      ? {
-          aceito: resumoValores.valorAceito,
-          nao_aceito: resumoValores.valorNaoAceito,
-          aguardando_resposta: resumoValores.valorAguardando,
-        }
-      : {
-          aceito: resumo.aceitos,
-          nao_aceito: resumo.naoAceitos,
-          aguardando_resposta: resumo.aguardando,
-        };
     const gap = total > 1 ? 2 : 0;
     let offset = 0;
     const arcos = STATUS_LIST.map(function (item) {
@@ -548,126 +650,157 @@
       return elemento;
     }).join("");
 
-    const formatar = modoReais ? formatCurrency : ui.formatNumber;
+    const formatar = financeiro ? formatCurrency : ui.formatNumber;
     const legenda = STATUS_LIST.map(function (item) {
       const count = valores[item.key] || 0;
       const percentual = total ? count / total : 0;
       return `<li class="donut-legend__item"><span class="status-pill ${ui.statusClass(item.key)}">${ui.escapeHtml(item.label)}</span><span class="donut-legend__value"><strong>${ui.escapeHtml(formatar(count))}</strong><small>${formatPercent(percentual)}</small></span></li>`;
     }).join("");
-    const descricao = modoReais
-      ? `Valores por status: ${formatCurrency(resumoValores.valorAceito)} aceitos, ${formatCurrency(resumoValores.valorNaoAceito)} não aceitos, ${formatCurrency(resumoValores.valorAguardando)} aguardando`
-      : `Pedidos por status: ${resumo.aceitos} aceitos, ${resumo.naoAceitos} não aceitos, ${resumo.aguardando} aguardando`;
-    const centro = modoReais ? formatCurrencyCompact(total) : ui.formatNumber(total);
-    const rotuloCentro = modoReais ? "VALOR MAPEADO" : "PEDIDOS";
+    const rotuloMetrica =
+      modo === "receita" ? "Receita por status" : modo === "margem" ? "Margem por status" : "Pedidos por status";
+    const descricao = `${rotuloMetrica}: ${STATUS_LIST.map(
+      (item) => `${formatar(valores[item.key] || 0)} ${item.label.toLowerCase()}`
+    ).join(", ")}`;
+    const centro = financeiro ? formatCurrencyCompact(total) : ui.formatNumber(total);
+    const rotuloCentro = modo === "receita" ? "RECEITA" : modo === "margem" ? "MARGEM" : "PEDIDOS";
 
     container.innerHTML = `
       <div class="donut-layout">
         <svg viewBox="0 0 220 220" role="img" aria-label="${ui.escapeHtml(descricao)}">
           <circle cx="110" cy="110" r="${raio}" fill="none" stroke="#E8EEF7" stroke-width="24"/>
           ${arcos}
-          <text x="110" y="106" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="${modoReais ? 21 : 34}" font-weight="600" fill="#121A35">${ui.escapeHtml(centro)}</text>
+          <text x="110" y="106" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="${financeiro ? 21 : 34}" font-weight="600" fill="#121A35">${ui.escapeHtml(centro)}</text>
           <text x="110" y="128" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" letter-spacing="0.12em" fill="#64708B">${rotuloCentro}</text>
         </svg>
         <ul class="donut-legend">${legenda}</ul>
       </div>`;
   }
 
-  function renderRoutes(filtered) {
-    const container = byId("chart-routes");
-    const subtitle = byId("routes-subtitle");
-    const modoReais = state.modo.rotas === "reais";
-    if (subtitle) {
-      subtitle.textContent = modoReais
-        ? "Valor por rota · clique para filtrar a tabela"
-        : "Clique em uma rota para filtrar a tabela";
+  function renderOportunidades(filtered) {
+    const container = byId("chart-oportunidades");
+    const subtitle = byId("oportunidades-subtitle");
+    const warning = byId("oportunidades-warning");
+    const dimensao = ["origem_veiculo", "veiculo", "origem"].includes(state.modo.oportunidades)
+      ? state.modo.oportunidades
+      : "origem_veiculo";
+    const subtitulos = {
+      origem_veiculo: "Margem recusada por origem × veículo · clique para filtrar a tabela",
+      veiculo: "Margem recusada por veículo · clique para filtrar a tabela",
+      origem: "Margem recusada por origem · clique para filtrar a tabela",
+    };
+    if (subtitle) subtitle.textContent = subtitulos[dimensao];
+
+    const negativas = core.contarMargensNegativas(filtered);
+    if (warning) {
+      const texto = textoMargensNegativas(negativas, true);
+      warning.textContent = texto;
+      warning.hidden = !texto;
     }
-    const ranking = modoReais ? core.rankingRotasValores(filtered, 8) : core.rankingRotas(filtered, 8);
+
+    const ranking = core.rankingOportunidades(filtered, dimensao, 8);
     if (!ranking.length) {
-      container.innerHTML = emptyChart(
-        modoReais ? "Sem valores mapeados no período." : "Nenhuma rota Task Force no período."
-      );
+      container.innerHTML = emptyChart("Sem oportunidades com margem no período.");
       return;
     }
-    const maior = (modoReais ? ranking[0].valorTotal : ranking[0].total) || 1;
+    const maior = Math.max(...ranking.map((item) => Math.max(0, item.margemRecusada)), 0) || 1;
     container.innerHTML = `<div class="rank-list">${ranking
       .map(function (item) {
-        const metrica = modoReais ? item.valorTotal : item.total;
-        const largura = Math.max(4, Math.round((metrica / maior) * 100));
-        const taxa = item.taxaAceite == null ? "—" : formatPercent(item.taxaAceite);
-        const contagem = modoReais ? formatCurrency(item.valorTotal) : ui.formatNumber(item.total);
-        const resumoEsquerda = modoReais
-          ? `${numberFormatter.format(item.rotasComValor)} de ${numberFormatter.format(item.total)} ${item.total === 1 ? "spot" : "spots"} com valor`
-          : item.total === 1
-            ? "1 pedido"
-            : `${item.total} pedidos`;
-        return `<button type="button" class="rank-item" data-route="${ui.escapeHtml(item.rota)}" aria-label="Filtrar pedidos pela rota ${ui.escapeHtml(item.rota)}">
+        const margemRecusada = item.margemRecusada;
+        const largura =
+          margemRecusada > 0 ? Math.max(4, Math.round((margemRecusada / maior) * 100)) : 0;
+        const taxa = item.taxaAceite == null ? "sem encerrados" : `${formatPercent(item.taxaAceite)} de aceite`;
+        const pedidos =
+          item.pedidos === 1 ? "1 pedido" : `${numberFormatter.format(item.pedidos)} pedidos`;
+        const subrotulo = item.subrotulo
+          ? `<span class="opportunity-sub">${ui.escapeHtml(item.subrotulo)}</span>`
+          : "";
+        const nomeCompleto = item.subrotulo ? `${item.rotulo} × ${item.subrotulo}` : item.rotulo;
+        const dados = [
+          `data-origem-chave="${ui.escapeHtml(item.origemChave)}"`,
+          `data-veiculo-chave="${ui.escapeHtml(item.veiculoChave)}"`,
+        ].join(" ");
+        return `<button type="button" class="rank-item opportunity-item" ${dados} aria-label="Filtrar pedidos por ${ui.escapeHtml(nomeCompleto)}">
           <span class="rank-item__top">
-            <span class="rank-name" title="${ui.escapeHtml(item.rota)}">${ui.escapeHtml(item.rota)}</span>
-            <span class="rank-count">${ui.escapeHtml(contagem)}</span>
-          </span>
-          <span class="corridor corridor--stacked">
-            <span class="corridor__node" title="${ui.escapeHtml(item.origem || "—")}">${ui.escapeHtml(item.origem || "—")}</span>
-            <span class="corridor__line"></span>
-            <span class="corridor__node" title="${ui.escapeHtml(item.destino || "—")}">${ui.escapeHtml(item.destino || "—")}</span>
+            <span class="opportunity-title">
+              <span class="rank-name" title="${ui.escapeHtml(item.rotulo)}">${ui.escapeHtml(item.rotulo)}</span>
+              ${subrotulo}
+            </span>
+            <span class="rank-count opportunity-count">${ui.escapeHtml(formatCurrency(margemRecusada))}</span>
           </span>
           <span class="rank-bar"><span style="width:${largura}%"></span></span>
           <span class="rank-meta">
-            <span>${ui.escapeHtml(resumoEsquerda)}</span>
-            <span>${taxa === "—" ? "sem encerrados" : `${taxa} de aceite`}</span>
+            <span>${ui.escapeHtml(pedidos)} · ${ui.escapeHtml(taxa)}</span>
+            <span>margem total ${ui.escapeHtml(formatCurrency(item.margemTotal))}</span>
           </span>
         </button>`;
       })
       .join("")}</div>`;
   }
 
-  function renderHeatmap(filtered) {
-    const container = byId("chart-heatmap");
-    const matriz = core.matrizRitmo(filtered);
-    const total = matriz.flat().reduce((acc, valor) => acc + valor, 0);
-    if (!total) {
-      container.innerHTML = emptyChart("Sem pedidos para desenhar o ritmo da operação.");
-      return;
+  function roundMoney(value) {
+    return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+  }
+
+  function custoPedido(doc) {
+    const rotas = Array.isArray(doc && doc.rotas) ? doc.rotas : [];
+    let total = 0;
+    let comCusto = 0;
+    for (const rota of rotas) {
+      const custo = core.custoRota(rota);
+      if (custo == null) continue;
+      total += custo;
+      comCusto += 1;
     }
-    const max = Math.max(...matriz.flat(), 1);
-    const celulas = [];
-    for (let dia = 0; dia < 7; dia += 1) {
-      celulas.push(`<span class="heatmap__row" aria-hidden="true">${DIAS_SEMANA[dia]}</span>`);
-      for (let faixa = 0; faixa < 6; faixa += 1) {
-        const count = matriz[dia][faixa];
-        const ratio = count / max;
-        const tooltip = `${DIAS_SEMANA[dia]} · ${FAIXAS_HORARIO[faixa]} · ${count} ${count === 1 ? "pedido" : "pedidos"}`;
-        const intensidade = count ? (0.12 + ratio * 0.88).toFixed(2) : 0;
-        const classe = `heat-cell${count ? "" : " is-zero"}${ratio > 0.55 ? " is-strong" : ""}`;
-        celulas.push(
-          `<span class="${classe}" style="--heat:${intensidade}" role="gridcell" tabindex="${count ? "0" : "-1"}" data-tooltip="${ui.escapeHtml(tooltip)}" aria-label="${ui.escapeHtml(tooltip)}">${count || ""}</span>`
-        );
-      }
+    return { total: roundMoney(total), comCusto: comCusto, totalRotas: rotas.length };
+  }
+
+  function margemPedido(doc) {
+    const rotas = Array.isArray(doc && doc.rotas) ? doc.rotas : [];
+    let total = 0;
+    let comMargem = 0;
+    let receitaComMargem = 0;
+    for (const rota of rotas) {
+      const margem = core.margemRota(rota);
+      if (margem == null) continue;
+      total += margem;
+      comMargem += 1;
+      const valor = core.valorRota(rota);
+      if (valor != null) receitaComMargem += valor;
     }
-    const cabecalho = FAIXAS_HORARIO.map((faixa) => `<span class="heatmap__col" aria-hidden="true">${faixa}</span>`).join("");
-    container.innerHTML = `
-      <div class="heatmap__grid" role="grid" aria-label="Pedidos por dia da semana e faixa horária">
-        <span class="heatmap__corner" aria-hidden="true"></span>
-        ${cabecalho}
-        ${celulas.join("")}
-      </div>
-      <div class="heatmap__legend" aria-hidden="true">
-        <span>Menos</span>
-        <i style="background:rgba(84,182,232,.18)"></i>
-        <i style="background:rgba(84,182,232,.55)"></i>
-        <i style="background:rgba(84,182,232,.95)"></i>
-        <span>Mais</span>
-      </div>`;
-    bindTooltips(container);
+    return {
+      total: roundMoney(total),
+      comMargem: comMargem,
+      receitaComMargem: roundMoney(receitaComMargem),
+      percentual:
+        receitaComMargem > 0 ? roundMoney((total / receitaComMargem) * 100) : null,
+      totalRotas: rotas.length,
+    };
   }
 
   function ordenarDocs(docs) {
     const lista = docs.slice();
     lista.sort(function (a, b) {
-      if (state.sort === "valor") {
-        const va = core.valorPedido(a);
-        const vb = core.valorPedido(b);
-        const aTem = va.comValor > 0;
-        const bTem = vb.comValor > 0;
+      if (state.sort === "valor" || state.sort === "custo" || state.sort === "margem") {
+        let va;
+        let vb;
+        let aTem;
+        let bTem;
+        if (state.sort === "valor") {
+          va = core.valorPedido(a);
+          vb = core.valorPedido(b);
+          aTem = va.comValor > 0;
+          bTem = vb.comValor > 0;
+        } else if (state.sort === "custo") {
+          va = custoPedido(a);
+          vb = custoPedido(b);
+          aTem = va.comCusto > 0;
+          bTem = vb.comCusto > 0;
+        } else {
+          va = margemPedido(a);
+          vb = margemPedido(b);
+          aTem = va.comMargem > 0;
+          bTem = vb.comMargem > 0;
+        }
         if (aTem !== bTem) return aTem ? -1 : 1;
         let cmp = 0;
         if (aTem && bTem) cmp = va.total - vb.total;
@@ -714,6 +847,28 @@
     return `<span class="cell-main mono">${ui.escapeHtml(formatCurrency(valor.total))}</span><span class="cell-sub">${valor.comValor} de ${valor.totalRotas} ${valor.totalRotas === 1 ? "spot" : "spots"} com valor</span>`;
   }
 
+  function custoHtml(doc) {
+    const custo = custoPedido(doc);
+    if (!custo.totalRotas) return '<span class="cell-muted">—</span>';
+    if (!custo.comCusto) {
+      return '<span class="cell-muted">—</span><span class="cell-sub">sem custo na tabela</span>';
+    }
+    return `<span class="cell-main mono">${ui.escapeHtml(formatCurrency(custo.total))}</span><span class="cell-sub">${custo.comCusto} de ${custo.totalRotas} ${custo.totalRotas === 1 ? "spot" : "spots"} com custo</span>`;
+  }
+
+  function margemHtml(doc) {
+    const margem = margemPedido(doc);
+    if (!margem.totalRotas) return '<span class="cell-muted">—</span>';
+    if (!margem.comMargem) {
+      return '<span class="cell-muted">—</span><span class="cell-sub">sem margem na tabela</span>';
+    }
+    const sub =
+      margem.percentual != null
+        ? `${formatPercent(margem.percentual / 100)} de margem`
+        : `${margem.comMargem} de ${margem.totalRotas} ${margem.totalRotas === 1 ? "spot" : "spots"} com margem`;
+    return `<span class="cell-main mono">${ui.escapeHtml(formatCurrency(margem.total))}</span><span class="cell-sub">${ui.escapeHtml(sub)}</span>`;
+  }
+
   function respostaHtml(doc) {
     if (!doc.resposta) return '<span class="cell-muted">Sem resposta</span>';
     const nome = doc.resposta.nome || doc.resposta.remetente || "Resposta";
@@ -741,7 +896,7 @@
 
     if (!total) {
       const vazioBanco = state.all.length === 0;
-      tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><strong>${vazioBanco ? "Nenhum pedido Task Force no banco" : "Nenhum pedido encontrado"}</strong><p>${vazioBanco ? "O monitor preenche os pedidos conforme eles chegam." : "Ajuste o período, o status ou a busca para ver outros pedidos."}</p></div></td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9"><div class="empty-state"><strong>${vazioBanco ? "Nenhum pedido Task Force no banco" : "Nenhum pedido encontrado"}</strong><p>${vazioBanco ? "O monitor preenche os pedidos conforme eles chegam." : "Ajuste o período, o status, o veículo, a origem ou a busca para ver outros pedidos."}</p></div></td></tr>`;
     } else {
       tbody.innerHTML = ordered
         .slice(inicio, fim)
@@ -754,6 +909,8 @@
             <td><span class="mono">${ui.escapeHtml(ui.formatDateSP(doc.recebido_em))}</span><span class="cell-sub">${ui.escapeHtml(horaSP(doc.recebido_em))}</span></td>
             <td>${corridorsHtml(doc)}</td>
             <td>${valorHtml(doc)}</td>
+            <td>${custoHtml(doc)}</td>
+            <td>${margemHtml(doc)}</td>
             <td>${respostaHtml(doc)}</td>
             <td>${prazoHtml(doc)}</td>
           </tr>`;
@@ -777,6 +934,8 @@
     esconderTooltip();
     const filtrados = core.filtrarPedidos(state.all, {
       status: state.status,
+      veiculo: state.veiculo,
+      origem: state.origem,
       de: state.de,
       ate: state.ate,
       q: state.q,
@@ -794,8 +953,7 @@
     renderKpis(filtrados);
     renderEvolution(filtrados);
     renderStatus(filtrados);
-    renderRoutes(filtrados);
-    renderHeatmap(filtrados);
+    renderOportunidades(filtrados);
     renderTable(ordenados);
     syncSortIndicators();
     updateUrl();
@@ -815,17 +973,45 @@
     return precisa;
   }
 
-  function valorDetalhe(rota) {
-    const valor = core.valorRota(rota);
-    const status = rota.valor_spot_status;
-    if (valor != null) {
-      const fonte = rota.valor_spot_fonte === "email" ? "E-mail" : rota.valor_spot_fonte === "tabela" ? "Faixa de KM" : "";
-      return `<div class="route-value">
-        <span class="route-value__label">Valor do spot</span>
-        <strong class="route-value__amount mono">${ui.escapeHtml(formatCurrency(valor))}</strong>
-        ${fonte ? `<span class="route-value__source">Fonte: ${ui.escapeHtml(fonte)}</span>` : ""}
-      </div>`;
+  const kmFormatter = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
+
+  function numeroOpcional(valor) {
+    if (typeof valor === "number") return Number.isFinite(valor) ? valor : null;
+    if (typeof valor === "string" && valor.trim() !== "") {
+      const parsed = Number(valor.trim().replace(",", "."));
+      return Number.isFinite(parsed) ? parsed : null;
     }
+    return null;
+  }
+
+  function textoKm(valor) {
+    const numero = numeroOpcional(valor);
+    if (numero != null) return `${kmFormatter.format(numero)} km`;
+    const texto = valor == null ? "" : String(valor).trim();
+    return texto ? `${texto}${/\bkm\b/i.test(texto) ? "" : " km"}` : "";
+  }
+
+  function precoMargemHtml(rota) {
+    const valor = core.valorRota(rota);
+    const custo = core.custoRota(rota);
+    const margem = core.margemRota(rota);
+    const status = rota.valor_spot_status;
+    const fonte =
+      rota.valor_spot_fonte === "email"
+        ? "E-mail"
+        : rota.valor_spot_fonte === "tabela"
+          ? "Faixa de KM"
+          : "";
+    const percentual =
+      margem != null && valor != null && valor > 0 ? (margem / valor) * 100 : null;
+    const inicio = numeroOpcional(rota.faixa_km_inicio);
+    const fim = numeroOpcional(rota.faixa_km_fim);
+    const faixa =
+      inicio != null && fim != null
+        ? `${kmFormatter.format(inicio)}–${kmFormatter.format(fim)} km`
+        : "";
+    const veiculo =
+      String(rota.veiculo_tabela || rota.perfil_veiculo || "").trim() || "—";
     const motivos = {
       sem_correspondencia: "Perfil do veículo sem correspondência na tabela de frete.",
       sem_km: "KM da rota não informado no e-mail.",
@@ -834,11 +1020,49 @@
       sem_valor_valido: "A tabela não tem valor válido para esta faixa.",
       tabela_indisponivel: "Tabela de frete indisponível no momento.",
     };
-    if (!status && !rota.valor_spot) return "";
-    return `<div class="route-value route-value--empty">
-      <span class="route-value__label">Valor do spot</span>
-      <strong class="route-value__amount mono">—</strong>
-      <span class="route-value__source">${ui.escapeHtml(motivos[status] || "Valor não disponível.")}</span>
+
+    let mensagem = "";
+    if (valor == null) {
+      mensagem = status
+        ? motivos[status] || "Valor não disponível."
+        : "Valor não disponível.";
+    } else if (margem == null) {
+      mensagem =
+        "Custo motorista e margem não estão disponíveis para esta rota (sem faixa de KM correspondente na tabela).";
+    }
+
+    const receitaHtml =
+      valor != null
+        ? `<strong class="route-pricing__amount mono">${ui.escapeHtml(formatCurrency(valor))}</strong>${fonte ? `<small>${ui.escapeHtml(fonte)}</small>` : ""}`
+        : '<strong class="route-pricing__amount route-pricing__amount--empty mono">—</strong>';
+    const custoHtmlVal =
+      custo != null
+        ? `<strong class="route-pricing__amount mono">${ui.escapeHtml(formatCurrency(custo))}</strong>`
+        : '<strong class="route-pricing__amount route-pricing__amount--empty mono">—</strong>';
+    const margemTexto =
+      margem != null
+        ? `<strong class="route-pricing__amount mono">${ui.escapeHtml(formatCurrency(margem))}</strong>${percentual != null ? `<small>${ui.escapeHtml(formatPercent(percentual / 100))}</small>` : ""}`
+        : '<strong class="route-pricing__amount route-pricing__amount--empty mono">—</strong>';
+
+    function item(rotulo, conteudo) {
+      return `<div class="route-pricing__item"><dt>${ui.escapeHtml(rotulo)}</dt><dd>${conteudo}</dd></div>`;
+    }
+
+    const itens = [
+      item("Receita", receitaHtml),
+      item("Custo motorista", custoHtmlVal),
+      item("Margem", margemTexto),
+      item("KM da rota", ui.escapeHtml(textoKm(rota.km_rota) || "—")),
+      item("Veículo", ui.escapeHtml(veiculo)),
+      item("Faixa de KM", ui.escapeHtml(faixa || "—")),
+      item("Posição ranking", ui.escapeHtml(rota.posicao_ranking || "—")),
+      item("Status distância", ui.escapeHtml(rota.status_distancia || "—")),
+    ].join("");
+
+    return `<div class="route-pricing${valor == null ? " route-pricing--empty" : ""}">
+      <p class="route-pricing__label">Preço e margem</p>
+      <dl class="route-pricing__grid">${itens}</dl>
+      ${mensagem ? `<p class="route-pricing__message">${ui.escapeHtml(mensagem)}</p>` : ""}
     </div>`;
   }
 
@@ -849,10 +1073,8 @@
       detailField("Data da coleta", rota.data_coleta),
       detailField("Horário da coleta", rota.horario_coleta),
       detailField("Quantidade de viagens", rota.quantidade_viagens),
-      detailField("Perfil do veículo", rota.perfil_veiculo),
       detailField("Ajudantes", ajudantesTexto(rota)),
       detailField("Material", rota.material),
-      detailField("KM da rota", rota.km_rota),
       detailField("Solicitante", rota.solicitante),
       detailField("Transportadora", rota.transportadora),
       detailField("R$ Frete", rota.valor_frete),
@@ -879,7 +1101,7 @@
           <span class="corridor__node" title="${ui.escapeHtml(destino)}">${ui.escapeHtml(destino)}</span>
         </div>
       </header>
-      ${valorDetalhe(rota)}
+      ${precoMargemHtml(rota)}
       ${campos ? `<dl class="detail-grid">${campos}</dl>` : ""}
       ${brutos}
     </article>`;
@@ -1018,6 +1240,7 @@
     try {
       const docs = await fetchAllDocs(Boolean(forcarTabela));
       state.all = docs;
+      popularFiltros();
       loading = false;
       byId("tf-loading").hidden = true;
       byId("tf-error").hidden = true;
@@ -1050,6 +1273,8 @@
     if (!state.all.length) return;
     const filtrados = core.filtrarPedidos(state.all, {
       status: state.status,
+      veiculo: state.veiculo,
+      origem: state.origem,
       de: state.de,
       ate: state.ate,
       q: state.q,
@@ -1112,6 +1337,21 @@
       });
     });
 
+    [
+      { id: "tf-veiculo", chaveEstado: "veiculo" },
+      { id: "tf-origem", chaveEstado: "origem" },
+    ].forEach(function (config) {
+      const select = byId(config.id);
+      if (!select) return;
+      select.addEventListener("change", function () {
+        state[config.chaveEstado] = select.value || "";
+        state.page = 1;
+        syncFilterControls();
+        if (state.all.length) renderAll();
+        else updateUrl();
+      });
+    });
+
     const searchInput = byId("tf-search");
     searchInput.addEventListener("input", function () {
       window.clearTimeout(searchTimer);
@@ -1127,6 +1367,8 @@
       state.periodo = "90";
       setPresetDates("90");
       state.status = "todos";
+      state.veiculo = "";
+      state.origem = "";
       state.q = "";
       state.sort = "recebido_em";
       state.dir = "desc";
@@ -1195,6 +1437,8 @@
     byId("orders-next").addEventListener("click", function () {
       const filtrados = core.filtrarPedidos(state.all, {
         status: state.status,
+        veiculo: state.veiculo,
+        origem: state.origem,
         de: state.de,
         ate: state.ate,
         q: state.q,
@@ -1206,14 +1450,25 @@
       }
     });
 
-    byId("chart-routes").addEventListener("click", function (event) {
-      const button = event.target.closest(".rank-item");
+    byId("chart-oportunidades").addEventListener("click", function (event) {
+      const button = event.target.closest(".opportunity-item");
       if (!button) return;
-      state.q = button.dataset.route || "";
+      const dimensao = state.modo.oportunidades;
+      if (dimensao === "origem_veiculo") {
+        state.origem = button.dataset.origemChave || "";
+        state.veiculo = button.dataset.veiculoChave || "";
+      } else if (dimensao === "veiculo") {
+        state.veiculo = button.dataset.veiculoChave || "";
+      } else {
+        state.origem = button.dataset.origemChave || "";
+      }
       state.page = 1;
-      searchInput.value = state.q;
-      searchInput.focus();
+      syncFilterControls();
       if (state.all.length) renderAll();
+      const wrap = byId("orders-table-wrap");
+      if (wrap && typeof wrap.scrollIntoView === "function") {
+        wrap.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
     });
 
     const drawer = byId("order-drawer");

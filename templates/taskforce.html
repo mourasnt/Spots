@@ -44,6 +44,20 @@
       <button type="button" class="segment" data-status="aguardando_resposta" aria-pressed="false">Aguardando</button>
     </div>
 
+    <div class="compact-field tf-select-field">
+      <label for="tf-veiculo">Veículo</label>
+      <select class="input input-sm" id="tf-veiculo">
+        <option value="">Todos</option>
+      </select>
+    </div>
+
+    <div class="compact-field tf-select-field">
+      <label for="tf-origem">Origem</label>
+      <select class="input input-sm" id="tf-origem">
+        <option value="">Todos</option>
+      </select>
+    </div>
+
     <div class="tf-search">
       <label for="tf-search" class="sr-only">Buscar pedidos</label>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
@@ -109,31 +123,36 @@
     </article>
   </section>
 
-  <section class="metric-band metric-band--values" id="tf-values-band" aria-label="Indicadores de valores">
+  <section class="metric-band metric-band--values" id="tf-values-band" aria-label="Indicadores financeiros">
     <article class="metric">
-      <span class="metric__label">Valor total mapeado</span>
-      <strong class="metric__value" id="kpi-valor-total">—</strong>
-      <span class="metric__hint" id="kpi-valor-total-hint">spots com valor</span>
+      <span class="metric__label">Receita total</span>
+      <strong class="metric__value" id="kpi-receita-total">—</strong>
+      <span class="metric__hint" id="kpi-receita-total-hint">spots com valor</span>
     </article>
     <article class="metric">
-      <span class="metric__label">Valor aceito</span>
-      <strong class="metric__value" id="kpi-valor-aceito">—</strong>
+      <span class="metric__label">Receita aceita</span>
+      <strong class="metric__value" id="kpi-receita-aceita">—</strong>
       <span class="metric__hint">pedidos aceitos</span>
     </article>
     <article class="metric">
-      <span class="metric__label">Deixei de fazer</span>
-      <strong class="metric__value" id="kpi-valor-nao-aceito">—</strong>
-      <span class="metric__hint">pedidos não aceitos</span>
+      <span class="metric__label">Receita recusada</span>
+      <strong class="metric__value" id="kpi-receita-recusada">—</strong>
+      <span class="metric__hint">deixei de fazer</span>
     </article>
     <article class="metric">
-      <span class="metric__label">Em aberto</span>
-      <strong class="metric__value" id="kpi-valor-aguardando">—</strong>
-      <span class="metric__hint">pedidos aguardando resposta</span>
+      <span class="metric__label">Custo motorista</span>
+      <strong class="metric__value" id="kpi-custo-total">—</strong>
+      <span class="metric__hint" id="kpi-custo-total-hint">das rotas com custo</span>
     </article>
     <article class="metric">
-      <span class="metric__label">Valor médio por spot</span>
-      <strong class="metric__value" id="kpi-valor-medio">—</strong>
-      <span class="metric__hint">por spot com valor</span>
+      <span class="metric__label">Margem</span>
+      <strong class="metric__value" id="kpi-margem">—</strong>
+      <span class="metric__hint" id="kpi-margem-hint">das rotas com margem</span>
+    </article>
+    <article class="metric">
+      <span class="metric__label">Ticket médio por spot</span>
+      <strong class="metric__value" id="kpi-ticket-medio">—</strong>
+      <span class="metric__hint" id="kpi-ticket-medio-hint">por spot com valor</span>
     </article>
   </section>
 
@@ -147,12 +166,15 @@
         <div class="panel__tools">
           <div class="view-toggle" role="group" aria-label="Métrica da evolução">
             <button type="button" class="segment is-active" data-value-toggle="evolucao" data-mode="pedidos" aria-pressed="true">Pedidos</button>
-            <button type="button" class="segment" data-value-toggle="evolucao" data-mode="reais" aria-pressed="false">R$</button>
+            <button type="button" class="segment" data-value-toggle="evolucao" data-mode="receita" aria-pressed="false">Receita</button>
+            <button type="button" class="segment" data-value-toggle="evolucao" data-mode="custo" aria-pressed="false">Custo</button>
+            <button type="button" class="segment" data-value-toggle="evolucao" data-mode="margem" aria-pressed="false">Margem</button>
           </div>
           <div id="evolution-legend" class="chart-legend" aria-label="Legenda"></div>
         </div>
       </header>
       <div class="panel__body">
+        <p class="chart-warning" id="evolution-warning" hidden role="status"></p>
         <div id="chart-evolution" class="chart" role="img" aria-label="Gráfico de barras empilhadas com a evolução dos pedidos"></div>
         <details class="chart-table-details">
           <summary>Ver dados em tabela</summary>
@@ -170,42 +192,34 @@
         <div class="panel__tools">
           <div class="view-toggle" role="group" aria-label="Métrica da composição por status">
             <button type="button" class="segment is-active" data-value-toggle="status" data-mode="pedidos" aria-pressed="true">Pedidos</button>
-            <button type="button" class="segment" data-value-toggle="status" data-mode="reais" aria-pressed="false">R$</button>
+            <button type="button" class="segment" data-value-toggle="status" data-mode="receita" aria-pressed="false">Receita</button>
+            <button type="button" class="segment" data-value-toggle="status" data-mode="margem" aria-pressed="false">Margem</button>
           </div>
         </div>
       </header>
       <div class="panel__body">
+        <p class="chart-warning" id="status-warning" hidden role="status"></p>
         <div id="chart-status" class="chart chart--donut" role="img" aria-label="Gráfico de rosca com a composição por status"></div>
       </div>
     </article>
 
-    <article class="panel chart-card chart-card--routes">
+    <article class="panel chart-card chart-card--opportunities">
       <header class="panel__head">
         <div>
-          <h2 class="panel__title">Rotas em destaque</h2>
-          <p class="panel__subtitle" id="routes-subtitle">Clique em uma rota para filtrar a tabela</p>
+          <h2 class="panel__title">Oportunidades</h2>
+          <p class="panel__subtitle" id="oportunidades-subtitle">Margem recusada por origem × veículo · clique para filtrar a tabela</p>
         </div>
         <div class="panel__tools">
-          <div class="view-toggle" role="group" aria-label="Métrica das rotas em destaque">
-            <button type="button" class="segment is-active" data-value-toggle="rotas" data-mode="pedidos" aria-pressed="true">Pedidos</button>
-            <button type="button" class="segment" data-value-toggle="rotas" data-mode="reais" aria-pressed="false">R$</button>
+          <div class="view-toggle" role="group" aria-label="Dimensão das oportunidades">
+            <button type="button" class="segment is-active" data-value-toggle="oportunidades" data-mode="origem_veiculo" aria-pressed="true">Origem × veículo</button>
+            <button type="button" class="segment" data-value-toggle="oportunidades" data-mode="veiculo" aria-pressed="false">Veículo</button>
+            <button type="button" class="segment" data-value-toggle="oportunidades" data-mode="origem" aria-pressed="false">Origem</button>
           </div>
         </div>
       </header>
       <div class="panel__body">
-        <div id="chart-routes" class="ranking"></div>
-      </div>
-    </article>
-
-    <article class="panel chart-card chart-card--heatmap">
-      <header class="panel__head">
-        <div>
-          <h2 class="panel__title">Ritmo da operação</h2>
-          <p class="panel__subtitle">Quando os pedidos chegam · horário de São Paulo</p>
-        </div>
-      </header>
-      <div class="panel__body">
-        <div id="chart-heatmap" class="heatmap"></div>
+        <p class="chart-warning" id="oportunidades-warning" hidden role="status"></p>
+        <div id="chart-oportunidades" class="ranking"></div>
       </div>
     </article>
   </section>
@@ -226,6 +240,8 @@
             <th scope="col" data-sort-th="recebido_em"><button type="button" class="sort-button" data-sort="recebido_em">Recebido</button></th>
             <th scope="col">Corredor(es)</th>
             <th scope="col" data-sort-th="valor"><button type="button" class="sort-button" data-sort="valor">Valor</button></th>
+            <th scope="col" data-sort-th="custo"><button type="button" class="sort-button" data-sort="custo">Custo</button></th>
+            <th scope="col" data-sort-th="margem"><button type="button" class="sort-button" data-sort="margem">Margem</button></th>
             <th scope="col">Resposta</th>
             <th scope="col">Prazo</th>
           </tr>

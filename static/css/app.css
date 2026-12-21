@@ -1345,6 +1345,13 @@ textarea.input {
   font-size: 11.5px;
 }
 
+.tf-select-field .input {
+  width: 170px;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 5px 8px;
+}
+
 .tf-segment {
   display: flex;
   gap: 2px;
@@ -1471,7 +1478,7 @@ textarea.input {
 }
 
 .metric-band--values {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   margin-top: 12px;
 }
 
@@ -1511,12 +1518,19 @@ textarea.input {
   grid-column: span 4;
 }
 
-.chart-card--routes {
-  grid-column: span 7;
+.chart-card--opportunities {
+  grid-column: span 12;
 }
 
-.chart-card--heatmap {
-  grid-column: span 5;
+.chart-warning {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid #f1d9a8;
+  border-radius: 7px;
+  background: var(--warning-soft, #fff8e6);
+  color: #7b5106;
+  font-size: 11.5px;
+  line-height: 1.4;
 }
 
 .chart-card .panel__head {
@@ -1799,6 +1813,39 @@ textarea.input {
   width: 100%;
   color: var(--muted);
   font-size: 11px;
+}
+
+.opportunity-item .rank-item__top {
+  align-items: flex-start;
+}
+
+.opportunity-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.opportunity-item .rank-name {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.opportunity-sub {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.opportunity-count {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.opportunity-item .rank-meta {
+  flex-wrap: wrap;
 }
 
 .heatmap__grid {
@@ -2381,17 +2428,18 @@ textarea.input {
   font-size: 11.5px;
 }
 
-.route-value {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  padding: 10px 14px;
+.route-pricing {
+  padding: 10px 14px 12px;
   border-bottom: 1px solid var(--line);
   background: #f7fbff;
 }
 
-.route-value__label {
+.route-pricing--empty {
+  background: #fcfdff;
+}
+
+.route-pricing__label {
+  margin: 0 0 8px;
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: 9.5px;
@@ -2400,23 +2448,60 @@ textarea.input {
   text-transform: uppercase;
 }
 
-.route-value__amount {
+.route-pricing__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 14px;
+  margin: 0;
+}
+
+.route-pricing__item {
+  min-width: 0;
+}
+
+.route-pricing__item dt {
+  margin: 0 0 2px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.route-pricing__item dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.route-pricing__amount {
   color: var(--navy-950);
-  font-size: 16px;
+  font-size: 13.5px;
   font-weight: 600;
 }
 
-.route-value__source {
+.route-pricing__amount--empty {
+  color: var(--muted-light);
+}
+
+.route-pricing__item small {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+}
+
+.route-pricing__message {
+  margin: 9px 0 0;
   color: var(--muted);
   font-size: 11.5px;
-}
-
-.route-value--empty {
-  background: #fcfdff;
-}
-
-.route-value--empty .route-value__amount {
-  color: var(--muted-light);
+  line-height: 1.4;
 }
 
 .detail-grid {
@@ -2501,8 +2586,7 @@ body.drawer-open {
   .chart-card,
   .chart-card--wide,
   .chart-card--status,
-  .chart-card--routes,
-  .chart-card--heatmap {
+  .chart-card--opportunities {
     grid-column: auto;
   }
 
@@ -2564,6 +2648,14 @@ body.drawer-open {
     min-width: 0;
   }
 
+  .tf-select-field {
+    flex: 1 1 100%;
+  }
+
+  .tf-select-field .input {
+    width: 100%;
+  }
+
   .tf-toolbar__meta {
     flex-wrap: wrap;
   }
@@ -2595,7 +2687,8 @@ body.drawer-open {
   }
 
   .detail-grid,
-  .raw-grid {
+  .raw-grid,
+  .route-pricing__grid {
     grid-template-columns: 1fr;
   }
 

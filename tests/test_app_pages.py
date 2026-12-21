@@ -91,10 +91,30 @@ def test_taskforce_renderiza_dashboard_e_scripts(pagina_app):
 
     for marcador in (
         'id="kpi-band"',
+        'id="tf-values-band"',
+        'id="tf-veiculo"',
+        'id="tf-origem"',
         'id="chart-evolution"',
         'id="chart-status"',
-        'id="chart-routes"',
-        'id="chart-heatmap"',
+        'id="chart-oportunidades"',
+        'id="evolution-warning"',
+        'id="status-warning"',
+        'id="oportunidades-warning"',
+        'data-value-toggle="evolucao"',
+        'data-value-toggle="status"',
+        'data-value-toggle="oportunidades"',
+        'data-mode="receita"',
+        'data-mode="custo"',
+        'data-mode="margem"',
+        'data-mode="veiculo"',
+        'data-mode="origem_veiculo"',
+        "Receita total",
+        "Receita aceita",
+        "Receita recusada",
+        "Custo motorista",
+        "Ticket médio por spot",
+        "Oportunidades",
+        "Margem recusada",
         'id="orders-table"',
         'id="order-drawer"',
         "js/taskforce-core.js",
@@ -102,6 +122,9 @@ def test_taskforce_renderiza_dashboard_e_scripts(pagina_app):
         "Exportar CSV",
     ):
         assert marcador in pagina
+    assert 'id="chart-routes"' not in pagina
+    assert 'id="chart-heatmap"' not in pagina
+    assert "Ritmo da operação" not in pagina
 
 
 def test_visao_geral_renderiza_marcadores_e_overview_js(pagina_app):
