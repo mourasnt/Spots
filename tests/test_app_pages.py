@@ -39,6 +39,11 @@ def test_login_renderiza_novo_design_com_assets_locais(pagina_app):
     assert "fonts.googleapis" not in pagina
     assert "fonts.gstatic" not in pagina
     assert 'id="toggle-password"' in pagina
+    assert "3ZX" in pagina
+    assert "3ZX Operations" not in pagina
+    assert 'class="login-brand"' not in pagina
+    assert "login-corridor" not in pagina
+    assert "login-chips" not in pagina
 
 
 def test_login_credenciais_invalidas_mostram_erro(pagina_app):

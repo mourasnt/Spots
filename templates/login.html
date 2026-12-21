@@ -4,49 +4,22 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0C1236">
-  <title>Entrar — 3ZX Operations</title>
+  <title>Entrar — 3ZX</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
 </head>
 <body class="login-body">
   <main class="login-shell">
-    <section class="login-brand" aria-label="3ZX Operations">
-      <a class="brand-plate" href="{{ url_for('login') }}" aria-label="3ZX Operations">
-        {% if logo_disponivel %}
-          <img class="brand-logo" src="{{ url_for('static', filename='img/logo-3zx.png') }}" alt="3ZX">
-        {% else %}
-          <span class="brand-wordmark" aria-hidden="true">
-            <svg class="brand-wordmark__arrow" viewBox="0 0 36 22" fill="none">
-              <path d="M3 11h27M22 3l9 8-9 8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            3ZX
-          </span>
-        {% endif %}
-      </a>
-
-      <div class="login-brand__copy">
-        <p class="eyebrow">Operação Shopee</p>
-        <h1>Operação Shopee<br>em um só lugar.</h1>
-        <p class="login-lead">Pedidos Spot e Task Force, prazos de resposta e rotas acompanhados na mesma mesa de despacho.</p>
-      </div>
-
-      <div class="login-corridor" aria-hidden="true">
-        <span class="login-corridor__node">SOC SP33</span>
-        <span class="login-corridor__line"></span>
-        <span class="login-corridor__node">LSP-126</span>
-      </div>
-
-      <ul class="login-chips" aria-label="Recursos monitorados">
-        <li>Monitor Gmail</li>
-        <li>Redis</li>
-        <li>Alertas</li>
-      </ul>
-
-      <p class="login-brand__foot">3ZX Operations · 2026</p>
-    </section>
-
-    <section class="login-panel">
+    <section class="login-panel" aria-label="Entrar no painel">
       <div class="login-form-wrap">
+        <a class="login-brand-mark" href="{{ url_for('login') }}" aria-label="3ZX">
+          {% if logo_disponivel %}
+            <img class="brand-logo" src="{{ url_for('static', filename='img/logo-3zx.png') }}" alt="3ZX">
+          {% else %}
+            <span class="brand-wordmark">3ZX</span>
+          {% endif %}
+        </a>
+
         <p class="eyebrow">Acesso restrito</p>
         <h2>Entrar no painel</h2>
         <p class="login-intro">Use as credenciais da operação para continuar.</p>
@@ -80,7 +53,7 @@
           <button class="btn btn-primary btn-block" type="submit">Entrar</button>
         </form>
 
-        <p class="login-foot">3ZX Operations · Monitoramento de spots</p>
+        <p class="login-foot">3ZX</p>
       </div>
     </section>
   </main>
