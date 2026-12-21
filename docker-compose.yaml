@@ -1,3 +1,14 @@
+# Ingress via Traefik compartilhado (rede proxy), roteando pelo HOST público,
+# mesmo padrão do projeto-prospeccao:
+#   https://spots.3zx.com.br
+# O nome que chega no Traefik é o hostname publicado no Cloudflare (túnel).
+# Não use override de Host no túnel/LB, senão o roteador não casa.
+#
+# Variáveis da stack:
+#   SPOTS_HOST       → host que chega no Traefik (default: spots.3zx.com.br)
+#   TRAEFIK_NETWORK  → rede externa do Traefik (default: proxy)
+#   EVOLUTION_NETWORK→ rede externa do Evolution (default: evolution_app_net)
+#
 services:
   # Redis exclusivo para a aplicação Spots (não interfere em outros sistemas)
   spots_redis:
@@ -20,7 +31,7 @@ services:
     command: python app.py
     restart: always
     ports:
-      - "1136:5000"
+      - "127.0.0.1:1136:5000"  # transição: fechar após validar o domínio
     depends_on:
       - spots_redis
     environment:
@@ -28,6 +39,7 @@ services:
       FLASK_DEBUG: ${FLASK_DEBUG:-False}
       FLASK_HOST: "0.0.0.0"
       FLASK_PORT: "5000"
+      PYTHONUNBUFFERED: "1"
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Defina ADMIN_PASSWORD no .env da stack}
       # Aponta para o Redis local deste docker-compose
@@ -37,6 +49,16 @@ services:
       - ./data/tabela_frete_spot_taskforce.xlsx:/app/data/tabela_frete_spot_taskforce.xlsx:ro
     networks:
       - spots-net
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-proxy}"
+      - "traefik.http.routers.spots.rule=Host(`${SPOTS_HOST:-spots.3zx.com.br}`)"
+      - "traefik.http.routers.spots.entrypoints=websecure"
+      - "traefik.http.routers.spots.tls=true"
+      - "traefik.http.routers.spots.priority=200"
+      - "traefik.http.routers.spots.service=spots"
+      - "traefik.http.services.spots.loadbalancer.server.port=5000"
 
   # Monitor rodando em background
   spots_monitor:
@@ -47,6 +69,7 @@ services:
     depends_on:
       - spots_redis
     environment:
+      PYTHONUNBUFFERED: "1"
       REDIS_URL: ${REDIS_URL:-redis://spots_redis:6379/0}
       EVOLUTION_API_URL: ${EVOLUTION_API_URL:-http://evolution-api:8080}
       EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-Interno}
@@ -57,6 +80,7 @@ services:
       - ./token.json:/app/token.json
     networks:
       - spots-net
+      - evolution
 
 volumes:
   spots_redis_data:
@@ -65,3 +89,11 @@ networks:
   spots-net:
     name: spots-net
     driver: bridge
+  # Rede externa compartilhada onde o Traefik (fora desta stack) escuta.
+  proxy:
+    name: ${TRAEFIK_NETWORK:-proxy}
+    external: true
+  # Rede externa do Evolution no prod-a (monitor envia WhatsApp por ela).
+  evolution:
+    name: ${EVOLUTION_NETWORK:-evolution_app_net}
+    external: true
