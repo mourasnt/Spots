@@ -580,6 +580,168 @@
     return itens.slice(0, maximo);
   }
 
+  function chaveOrigem(valor) {
+    return normalizarTexto(valor).replace(/[^a-z0-9]+/g, "");
+  }
+
+  function chaveVeiculo(valor) {
+    const chave = chaveOrigem(valor);
+    if (chave === "carretaexpressa") return "carretarotaexpressa";
+    if (chave === "truckexpressa") return "truckrotaexpressa";
+    return chave;
+  }
+
+  function rotuloMaisFrequente(valores) {
+    const contagem = new Map();
+    for (const valor of valores || []) {
+      const texto = String(valor == null ? "" : valor).trim();
+      if (!texto) continue;
+      contagem.set(texto, (contagem.get(texto) || 0) + 1);
+    }
+    let melhor = "";
+    let melhorContagem = 0;
+    for (const [texto, quantidade] of contagem) {
+      if (
+        quantidade > melhorContagem ||
+        (quantidade === melhorContagem &&
+          (melhor === "" || texto.localeCompare(melhor, "pt-BR") < 0))
+      ) {
+        melhor = texto;
+        melhorContagem = quantidade;
+      }
+    }
+    return melhor;
+  }
+
+  function rankingOportunidades(docs, dimensao, limite) {
+    const maximo = Number.isInteger(limite) && limite > 0 ? limite : 8;
+    const modo = dimensao === "origem" || dimensao === "veiculo" ? dimensao : "origem_veiculo";
+    const mapa = new Map();
+
+    for (const doc of docs || []) {
+      for (const rota of doc.rotas || []) {
+        const r = rota && typeof rota === "object" ? rota : {};
+        const origemChave = chaveOrigem(r.origem);
+        const veiculoChave = chaveVeiculo(r.perfil_veiculo);
+        if (modo !== "veiculo" && !origemChave) continue;
+        if (modo !== "origem" && !veiculoChave) continue;
+
+        let chave;
+        if (modo === "origem_veiculo") chave = `${origemChave}|${veiculoChave}`;
+        else if (modo === "origem") chave = origemChave;
+        else chave = veiculoChave;
+
+        let grupo = mapa.get(chave);
+        if (!grupo) {
+          grupo = {
+            chave: chave,
+            origemChave: modo === "veiculo" ? "" : origemChave,
+            veiculoChave: modo === "origem" ? "" : veiculoChave,
+            pedidos: 0,
+            aceitos: 0,
+            naoAceitos: 0,
+            aguardando: 0,
+            rotasComValor: 0,
+            rotasComMargem: 0,
+            receitaTotal: 0,
+            receitaRecusada: 0,
+            custoTotal: 0,
+            custoRecusado: 0,
+            margemTotal: 0,
+            margemRecusada: 0,
+            _origens: [],
+            _veiculosTabela: [],
+            _perfis: [],
+          };
+          mapa.set(chave, grupo);
+        }
+
+        if (modo !== "veiculo") grupo._origens.push(r.origem);
+        if (modo !== "origem") {
+          grupo._veiculosTabela.push(r.veiculo_tabela);
+          grupo._perfis.push(r.perfil_veiculo);
+        }
+
+        grupo.pedidos += 1;
+        if (doc.status === "aceito") grupo.aceitos += 1;
+        else if (doc.status === "nao_aceito") grupo.naoAceitos += 1;
+        else if (doc.status === "aguardando_resposta") grupo.aguardando += 1;
+
+        const valor = valorRota(r);
+        if (valor != null) {
+          grupo.rotasComValor += 1;
+          grupo.receitaTotal += valor;
+          if (doc.status === "nao_aceito") grupo.receitaRecusada += valor;
+        }
+        const custo = custoRota(r);
+        if (custo != null) {
+          grupo.custoTotal += custo;
+          if (doc.status === "nao_aceito") grupo.custoRecusado += custo;
+        }
+        const margem = margemRota(r);
+        if (margem != null) {
+          grupo.rotasComMargem += 1;
+          grupo.margemTotal += margem;
+          if (doc.status === "nao_aceito") grupo.margemRecusada += margem;
+        }
+      }
+    }
+
+    const itens = [];
+    for (const grupo of mapa.values()) {
+      if (grupo.rotasComMargem === 0) continue;
+      const origemRotulo = modo === "veiculo" ? "" : rotuloMaisFrequente(grupo._origens);
+      let veiculoRotulo = "";
+      if (modo !== "origem") {
+        veiculoRotulo =
+          rotuloMaisFrequente(grupo._veiculosTabela) || rotuloMaisFrequente(grupo._perfis);
+      }
+      const encerrados = grupo.aceitos + grupo.naoAceitos;
+      const receitaTotalBruta = grupo.receitaTotal;
+      const margemTotalBruta = grupo.margemTotal;
+      itens.push({
+        chave: grupo.chave,
+        rotulo: modo === "veiculo" ? veiculoRotulo : origemRotulo,
+        subrotulo: modo === "origem_veiculo" ? veiculoRotulo : "",
+        origemChave: modo === "veiculo" ? "" : grupo.origemChave,
+        origemRotulo: modo === "veiculo" ? "" : origemRotulo,
+        veiculoChave: modo === "origem" ? "" : grupo.veiculoChave,
+        veiculoRotulo: modo === "origem" ? "" : veiculoRotulo,
+        pedidos: grupo.pedidos,
+        aceitos: grupo.aceitos,
+        naoAceitos: grupo.naoAceitos,
+        aguardando: grupo.aguardando,
+        taxaAceite: encerrados > 0 ? grupo.aceitos / encerrados : null,
+        rotasComValor: grupo.rotasComValor,
+        rotasComMargem: grupo.rotasComMargem,
+        receitaTotal: roundMoney(grupo.receitaTotal),
+        receitaRecusada: roundMoney(grupo.receitaRecusada),
+        custoTotal: roundMoney(grupo.custoTotal),
+        custoRecusado: roundMoney(grupo.custoRecusado),
+        margemTotal: roundMoney(grupo.margemTotal),
+        margemRecusada: roundMoney(grupo.margemRecusada),
+        ticketMedio:
+          grupo.rotasComValor > 0
+            ? roundMoney(receitaTotalBruta / grupo.rotasComValor)
+            : null,
+        margemMedia:
+          grupo.rotasComMargem > 0
+            ? roundMoney(margemTotalBruta / grupo.rotasComMargem)
+            : null,
+      });
+    }
+
+    itens.sort(function (a, b) {
+      return (
+        b.margemRecusada - a.margemRecusada ||
+        b.margemTotal - a.margemTotal ||
+        a.rotulo.localeCompare(b.rotulo, "pt-BR") ||
+        a.subrotulo.localeCompare(b.subrotulo, "pt-BR")
+      );
+    });
+    return itens.slice(0, maximo);
+  }
+
   function matrizRitmo(docs) {
     const matriz = Array.from({ length: 7 }, () => Array(6).fill(0));
     for (const doc of docs || []) {
@@ -744,6 +906,9 @@
     distribuicaoStatus: distribuicaoStatus,
     rankingRotas: rankingRotas,
     rankingRotasValores: rankingRotasValores,
+    chaveOrigem: chaveOrigem,
+    chaveVeiculo: chaveVeiculo,
+    rankingOportunidades: rankingOportunidades,
     matrizRitmo: matrizRitmo,
     paraCsv: paraCsv,
     compararPeriodoAnterior: compararPeriodoAnterior,

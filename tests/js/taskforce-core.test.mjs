@@ -651,3 +651,233 @@ test("margem negativa fica fora das séries e distribuições de margem", () => 
     valores: { aceito: 0, nao_aceito: 1, aguardando_resposta: 0 },
   });
 });
+
+function rotaOportunidade(origem, perfil, veiculoTabela, valor, custo, margem) {
+  return {
+    ...rota("R", origem, "DESTINO", "PRL"),
+    perfil_veiculo: perfil,
+    veiculo_tabela: veiculoTabela,
+    valor_spot: valor,
+    custo_motorista: custo,
+    margem_spot: margem,
+  };
+}
+
+function docsOportunidadesBase() {
+  return [
+    doc("PRL-1", "nao_aceito", "2026-12-10T10:00:00Z", {
+      rotas: [
+        rotaOportunidade("SOC - SP25", "TRUCK", "Truck", 1000, 800, 200),
+        rotaOportunidade("SOC - SP25", "TRUCK", "Truck", 500, 400, 100),
+      ],
+    }),
+    doc("PRL-2", "aceito", "2026-12-11T10:00:00Z", {
+      rotas: [rotaOportunidade("SOC-SP25", "Truck", "Truck", 300, 200, 100)],
+    }),
+    doc("PRL-3", "nao_aceito", "2026-12-12T10:00:00Z", {
+      rotas: [
+        rotaOportunidade("SOC SP33", "CARRETA - EXPRESSA", "Carreta (Rota Expressa)", 700, 600, 100),
+      ],
+    }),
+    doc("PRL-4", "aguardando_resposta", "2026-12-13T10:00:00Z", {
+      rotas: [rotaOportunidade("SOC SP33", "TRUCK", null, 400, null, null)],
+    }),
+  ];
+}
+
+test("chaveOrigem e chaveVeiculo normalizam grafias e aliases expressos", () => {
+  assert.equal(core.chaveOrigem("SOC - SP25"), "socsp25");
+  assert.equal(core.chaveOrigem("SOC-SP25"), "socsp25");
+  assert.equal(core.chaveOrigem("Soc São Paulo"), "socsaopaulo");
+  assert.equal(core.chaveOrigem(""), "");
+  assert.equal(core.chaveOrigem(null), "");
+
+  assert.equal(core.chaveVeiculo("CARRETA - EXPRESSA"), "carretarotaexpressa");
+  assert.equal(core.chaveVeiculo("Carreta (Rota Expressa)"), "carretarotaexpressa");
+  assert.equal(core.chaveVeiculo("TRUCK - EXPRESSA"), "truckrotaexpressa");
+  assert.equal(core.chaveVeiculo("Carreta"), "carreta");
+  assert.notEqual(core.chaveVeiculo("CARRETA"), core.chaveVeiculo("CARRETA - EXPRESSA"));
+});
+
+test("rankingOportunidades por origem e veículo ignora grupos sem margem e ordena por margem recusada", () => {
+  const docs = docsOportunidadesBase();
+
+  const ranking = core.rankingOportunidades(docs, "origem_veiculo");
+
+  assert.equal(ranking.length, 2);
+  assert.deepEqual(ranking[0], {
+    chave: "socsp25|truck",
+    rotulo: "SOC - SP25",
+    subrotulo: "Truck",
+    origemChave: "socsp25",
+    origemRotulo: "SOC - SP25",
+    veiculoChave: "truck",
+    veiculoRotulo: "Truck",
+    pedidos: 3,
+    aceitos: 1,
+    naoAceitos: 2,
+    aguardando: 0,
+    taxaAceite: 1 / 3,
+    rotasComValor: 3,
+    rotasComMargem: 3,
+    receitaTotal: 1800,
+    receitaRecusada: 1500,
+    custoTotal: 1400,
+    custoRecusado: 1200,
+    margemTotal: 400,
+    margemRecusada: 300,
+    ticketMedio: 600,
+    margemMedia: 133.33,
+  });
+  assert.deepEqual(ranking[1], {
+    chave: "socsp33|carretarotaexpressa",
+    rotulo: "SOC SP33",
+    subrotulo: "Carreta (Rota Expressa)",
+    origemChave: "socsp33",
+    origemRotulo: "SOC SP33",
+    veiculoChave: "carretarotaexpressa",
+    veiculoRotulo: "Carreta (Rota Expressa)",
+    pedidos: 1,
+    aceitos: 0,
+    naoAceitos: 1,
+    aguardando: 0,
+    taxaAceite: 0,
+    rotasComValor: 1,
+    rotasComMargem: 1,
+    receitaTotal: 700,
+    receitaRecusada: 700,
+    custoTotal: 600,
+    custoRecusado: 600,
+    margemTotal: 100,
+    margemRecusada: 100,
+    ticketMedio: 700,
+    margemMedia: 100,
+  });
+});
+
+test("rankingOportunidades por veículo agrupa aliases expressos e mantém variantes separadas", () => {
+  const ranking = core.rankingOportunidades(docsOportunidadesBase(), "veiculo");
+
+  assert.deepEqual(ranking.map((item) => item.rotulo), ["Truck", "Carreta (Rota Expressa)"]);
+  assert.equal(ranking[0].chave, "truck");
+  assert.equal(ranking[0].subrotulo, "");
+  assert.equal(ranking[0].origemChave, "");
+  assert.equal(ranking[0].origemRotulo, "");
+  assert.equal(ranking[0].veiculoChave, "truck");
+  assert.equal(ranking[0].veiculoRotulo, "Truck");
+  assert.equal(ranking[0].pedidos, 4);
+  assert.equal(ranking[0].aceitos, 1);
+  assert.equal(ranking[0].naoAceitos, 2);
+  assert.equal(ranking[0].aguardando, 1);
+  assert.equal(ranking[0].rotasComValor, 4);
+  assert.equal(ranking[0].rotasComMargem, 3);
+  assert.equal(ranking[0].receitaTotal, 2200);
+  assert.equal(ranking[0].receitaRecusada, 1500);
+  assert.equal(ranking[0].custoTotal, 1400);
+  assert.equal(ranking[0].margemTotal, 400);
+  assert.equal(ranking[0].margemRecusada, 300);
+  assert.equal(ranking[0].ticketMedio, 550);
+  assert.equal(ranking[0].margemMedia, 133.33);
+
+  assert.equal(ranking[1].chave, "carretarotaexpressa");
+  assert.equal(ranking[1].pedidos, 1);
+  assert.equal(ranking[1].margemRecusada, 100);
+});
+
+test("rankingOportunidades por origem usa denominadores de rotas com valor e margem", () => {
+  const ranking = core.rankingOportunidades(docsOportunidadesBase(), "origem");
+
+  assert.deepEqual(ranking.map((item) => item.rotulo), ["SOC - SP25", "SOC SP33"]);
+  assert.equal(ranking[0].chave, "socsp25");
+  assert.equal(ranking[0].subrotulo, "");
+  assert.equal(ranking[0].origemChave, "socsp25");
+  assert.equal(ranking[0].veiculoChave, "");
+  assert.equal(ranking[0].receitaTotal, 1800);
+  assert.equal(ranking[0].margemMedia, 133.33);
+
+  assert.equal(ranking[1].chave, "socsp33");
+  assert.equal(ranking[1].pedidos, 2);
+  assert.equal(ranking[1].aceitos, 0);
+  assert.equal(ranking[1].naoAceitos, 1);
+  assert.equal(ranking[1].aguardando, 1);
+  assert.equal(ranking[1].taxaAceite, 0);
+  assert.equal(ranking[1].rotasComValor, 2);
+  assert.equal(ranking[1].rotasComMargem, 1);
+  assert.equal(ranking[1].receitaTotal, 1100);
+  assert.equal(ranking[1].receitaRecusada, 700);
+  assert.equal(ranking[1].custoTotal, 600);
+  assert.equal(ranking[1].custoRecusado, 600);
+  assert.equal(ranking[1].margemTotal, 100);
+  assert.equal(ranking[1].margemRecusada, 100);
+  assert.equal(ranking[1].ticketMedio, 550);
+  assert.equal(ranking[1].margemMedia, 100);
+});
+
+test("rankingOportunidades inclui grupo com margem negativa e ordena depois dos positivos", () => {
+  const docs = [
+    ...docsOportunidadesBase(),
+    doc("PRL-5", "nao_aceito", "2026-12-14T10:00:00Z", {
+      rotas: [rotaOportunidade("NEG", "TRUCK", "Truck", 300, 350, -50)],
+    }),
+  ];
+
+  const ranking = core.rankingOportunidades(docs, "origem_veiculo");
+
+  assert.deepEqual(
+    ranking.map((item) => item.chave),
+    ["socsp25|truck", "socsp33|carretarotaexpressa", "neg|truck"]
+  );
+  assert.equal(ranking[2].margemTotal, -50);
+  assert.equal(ranking[2].margemRecusada, -50);
+  assert.equal(ranking[2].margemMedia, -50);
+});
+
+test("rankingOportunidades desempata por margem total e depois por rótulo pt-BR", () => {
+  const docs = [
+    doc("PRL-1", "nao_aceito", "2026-12-10T10:00:00Z", {
+      rotas: [
+        rotaOportunidade("Zulu", "TRUCK", "Truck", 100, 80, 20),
+        rotaOportunidade("Alfa", "TRUCK", "Truck", 100, 80, 20),
+        rotaOportunidade("Beta", "TRUCK", "Truck", 100, 80, 20),
+      ],
+    }),
+    doc("PRL-2", "aceito", "2026-12-11T10:00:00Z", {
+      rotas: [rotaOportunidade("Zulu", "TRUCK", "Truck", 100, 70, 30)],
+    }),
+  ];
+
+  const ranking = core.rankingOportunidades(docs, "origem", 5);
+
+  assert.deepEqual(ranking.map((item) => item.rotulo), ["Zulu", "Alfa", "Beta"]);
+  assert.equal(ranking[0].margemTotal, 50);
+  assert.equal(ranking[1].margemTotal, 20);
+});
+
+test("rankingOportunidades respeita limite padrão 8, dimensão desconhecida e rótulo de veículo sem tabela", () => {
+  const rotas = [];
+  for (let i = 0; i < 9; i += 1) {
+    rotas.push(rotaOportunidade(`ORIGEM ${i}`, "", "", 100 - i, 50, 50 - i));
+  }
+  const docs = [doc("PRL-1", "nao_aceito", "2026-12-10T10:00:00Z", { rotas })];
+
+  assert.equal(core.rankingOportunidades(docs, "origem", 1).length, 1);
+  assert.equal(core.rankingOportunidades(docs, "origem", 0).length, 8);
+  assert.equal(core.rankingOportunidades(docs, "origem").length, 8);
+
+  const base = docsOportunidadesBase();
+  assert.deepEqual(
+    core.rankingOportunidades(base, "invalida", 5),
+    core.rankingOportunidades(base, "origem_veiculo", 5)
+  );
+
+  const semTabela = core.rankingOportunidades(
+    [
+      doc("PRL-9", "nao_aceito", "2026-12-10T10:00:00Z", {
+        rotas: [rotaOportunidade("ORIGEM", "Carreta", "", 900, 700, 200)],
+      }),
+    ],
+    "veiculo"
+  );
+  assert.equal(semTabela[0].rotulo, "Carreta");
+  assert.equal(semTabela[0].veiculoChave, "carreta");
+});
