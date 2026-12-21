@@ -17,12 +17,23 @@ from taskforce.valores import (
 )
 
 
-def faixa(veiculo="Truck", inicio=0, fim=50, valor=1000.0):
+def faixa(
+    veiculo="Truck",
+    inicio=0,
+    fim=50,
+    valor=1000.0,
+    custo=800.0,
+    ranking="Target SPOT",
+    status_distancia="Curta distância",
+):
     return {
         "veiculo": veiculo,
         "km_inicio": inicio,
         "km_fim": fim,
         "valor": valor,
+        "custo": custo,
+        "ranking": ranking,
+        "status_distancia": status_distancia,
     }
 
 
@@ -81,17 +92,22 @@ def test_resolver_por_veiculo_e_faixa_inclusiva():
         faixa(inicio=51, fim=100, valor=1100.0),
     )
 
-    assert indice.resolver("Truck", 0) == (1000.0, "ok")
-    assert indice.resolver("Truck", 50) == (1000.0, "ok")
-    assert indice.resolver("Truck", 51) == (1100.0, "ok")
-    assert indice.resolver("Truck", 100) == (1100.0, "ok")
+    for km, valor_esperado in ((0, 1000.0), (50, 1000.0), (51, 1100.0), (100, 1100.0)):
+        resultado, status = indice.resolver("Truck", km)
+        assert status == "ok"
+        assert resultado.valor == valor_esperado
+        assert resultado.custo == 800.0
+        assert resultado.ranking == "Target SPOT"
+        assert resultado.status_distancia == "Curta distância"
 
 
 def test_resolver_normaliza_nome_do_veiculo():
     indice = montar(faixa(veiculo="Truck", valor=1000.0))
 
-    assert indice.resolver("TRUCK", 25) == (1000.0, "ok")
-    assert indice.resolver("truck", 25) == (1000.0, "ok")
+    for nome in ("TRUCK", "truck"):
+        resultado, status = indice.resolver(nome, 25)
+        assert status == "ok"
+        assert resultado.valor == 1000.0
 
 
 def test_resolver_expressa_usa_variante_expressa_da_tabela():
@@ -102,9 +118,12 @@ def test_resolver_expressa_usa_variante_expressa_da_tabela():
         faixa(veiculo="Truck (Rota Expressa)", valor=1600.0),
     )
 
-    assert indice.resolver("CARRETA - EXPRESSA", 25) == (1500.0, "ok")
-    assert indice.resolver("TRUCK - EXPRESSA", 25) == (1600.0, "ok")
-    assert indice.resolver("CARRETA", 25) == (1000.0, "ok")
+    resultado, status = indice.resolver("CARRETA - EXPRESSA", 25)
+    assert (resultado.veiculo, resultado.valor, status) == ("Carreta (Rota Expressa)", 1500.0, "ok")
+    resultado, status = indice.resolver("TRUCK - EXPRESSA", 25)
+    assert (resultado.veiculo, resultado.valor, status) == ("Truck (Rota Expressa)", 1600.0, "ok")
+    resultado, status = indice.resolver("CARRETA", 25)
+    assert (resultado.veiculo, resultado.valor, status) == ("Carreta", 1000.0, "ok")
 
 
 def test_resolver_informa_sem_correspondencia_para_veiculo_inexistente():
@@ -120,11 +139,40 @@ def test_resolver_informa_sem_km_quando_km_ausente_ou_invalido():
     assert indice.resolver("Truck", "") == (None, "sem_km")
 
 
+def test_resolver_informa_sem_valor_valido_quando_faixa_nao_tem_valor():
+    indice = montar(faixa(veiculo="Truck", valor=None))
+
+    assert indice.resolver("Truck", 25) == (None, "sem_valor_valido")
+
+
 def test_resolver_informa_km_fora_da_faixa_acima_de_3000():
     indice = montar(faixa(inicio=2951, fim=3000, valor=20000.0))
 
-    assert indice.resolver("Truck", 3000) == (20000.0, "ok")
+    resultado, status = indice.resolver("Truck", 3000)
+    assert (resultado.valor, status) == (20000.0, "ok")
     assert indice.resolver("Truck", 3001) == (None, "km_fora_faixa")
+
+
+def test_resolver_informa_ambiguo_quando_faixas_sobrepostas_tem_precos_diferentes():
+    indice = montar(
+        faixa(inicio=0, fim=50, valor=1000.0, custo=800.0),
+        faixa(inicio=25, fim=75, valor=1200.0, custo=900.0),
+    )
+
+    assert indice.resolver("Truck", 30) == (None, "ambiguo")
+
+
+def test_resolver_aceita_faixas_sobrepostas_com_mesmo_valor_e_custo():
+    indice = montar(
+        faixa(inicio=0, fim=50, valor=1000.0, custo=800.0),
+        faixa(inicio=25, fim=75, valor=1000.0, custo=800.0),
+    )
+
+    resultado, status = indice.resolver("Truck", 30)
+
+    assert status == "ok"
+    assert resultado.valor == 1000.0
+    assert resultado.custo == 800.0
 
 
 def test_resolver_valor_rota_prioriza_email_mesmo_com_tabela_disponivel():
@@ -233,7 +281,8 @@ def test_provedor_forcar_leitura_ignora_cache_valido():
     indice = provedor.obter_indice(forcar=True)
 
     assert len(chamadas) == 2
-    assert indice.resolver("Truck", 25) == (200.0, "ok")
+    assert indice.resolver("Truck", 25)[0].valor == 200.0
+    assert indice.resolver("Truck", 25)[1] == "ok"
 
 
 def test_enriquecer_documentos_copia_docs_e_rotas_sem_mutar_originais():
@@ -268,15 +317,66 @@ def test_carregar_tabela_frete_le_excel_real():
     indice = montar_indice_km(faixas)
 
     assert len(faixas) == 720
-    assert indice.resolver("Truck", 25) == (1121.23, "ok")
-    assert indice.resolver("Truck", 75) == (1366.5, "ok")
-    assert indice.resolver("CARRETA - EXPRESSA", 25) == (1741.33, "ok")
-    assert indice.resolver("TRUCK - EXPRESSA", 75) == (1711.67, "ok")
+    primeira = next(f for f in faixas if f["veiculo"] == "Truck" and f["km_inicio"] == 0 and f["km_fim"] == 50)
+    assert primeira["valor"] == 1121.23
+    assert primeira["custo"] == 856.06
+    assert primeira["ranking"] == "1º Ranking"
+    assert primeira["status_distancia"] == "Curta distância"
+
+    truck_25, status = indice.resolver("Truck", 25)
+    assert status == "ok"
+    assert truck_25.veiculo == "Truck"
+    assert truck_25.valor == 1121.23
+    assert truck_25.custo == 856.06
+    assert truck_25.ranking == "1º Ranking"
+    assert truck_25.status_distancia == "Curta distância"
+
+    truck_75, status = indice.resolver("Truck", 75)
+    assert (truck_75.valor, status) == (1366.5, "ok")
+
+    carreta_expressa, status = indice.resolver("CARRETA - EXPRESSA", 25)
+    assert status == "ok"
+    assert carreta_expressa.veiculo == "Carreta (Rota Expressa)"
+    assert carreta_expressa.valor == 1741.33
+    assert carreta_expressa.custo == 1329.51
+
+    truck_expressa, status = indice.resolver("TRUCK - EXPRESSA", 75)
+    assert status == "ok"
+    assert truck_expressa.veiculo == "Truck (Rota Expressa)"
+    assert truck_expressa.valor == 1711.67
 
 
 def test_carregar_tabela_frete_arquivo_ausente_vira_tabela_indisponivel(tmp_path):
     with pytest.raises(TabelaIndisponivel):
         carregar_tabela_frete(tmp_path / "nao-existe.xlsx")
+
+
+def test_carregar_tabela_frete_exige_cabecalho_custo(tmp_path):
+    from openpyxl import Workbook
+
+    caminho = tmp_path / "sem_custo.xlsx"
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "Tabela de Frete"
+    worksheet.append([None])
+    worksheet.append(
+        [
+            None,
+            "Tipo de operação",
+            "Veículo",
+            "Status_Distância",
+            "Distância_Início_Km",
+            "Distância_Fim_Km",
+            "3PL",
+            "Tarifa",
+            "Posição Ranking",
+        ]
+    )
+    worksheet.append([None, "Transf Spot", "Truck", "Curta distância", 0, 50, "3ZX", 1121.23, "1º Ranking"])
+    workbook.save(caminho)
+
+    with pytest.raises(TabelaIndisponivel):
+        carregar_tabela_frete(caminho)
 
 
 def test_api_enriquece_itens_com_provedor_e_nao_altera_redis(redis_client):

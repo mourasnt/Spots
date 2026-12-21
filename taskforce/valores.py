@@ -128,6 +128,13 @@ def parse_km(valor):
     return numero
 
 
+def _texto_ou_none(valor):
+    if valor is None:
+        return None
+    texto = str(valor).strip()
+    return texto or None
+
+
 def _normalizar_veiculo(veiculo):
     chave = normalizar_codigo(veiculo)
     return _ALIASES_VEICULO.get(chave, chave)
@@ -140,6 +147,9 @@ class FaixaKm:
     km_inicio: float
     km_fim: float
     valor: float | None
+    custo: float | None = None
+    ranking: str | None = None
+    status_distancia: str | None = None
 
 
 class IndiceFaixasKm:
@@ -181,9 +191,15 @@ class IndiceFaixasKm:
         if not cobrem:
             return None, STATUS_KM_FORA_FAIXA
 
-        valores = {round(faixa.valor, 2) for faixa in cobrem}
-        if len(valores) == 1:
-            return next(iter(valores)), STATUS_OK
+        precos = {
+            (
+                round(faixa.valor, 2),
+                None if faixa.custo is None else round(faixa.custo, 2),
+            )
+            for faixa in cobrem
+        }
+        if len(precos) == 1:
+            return cobrem[0], STATUS_OK
         return None, STATUS_AMBIGUO
 
 
@@ -193,18 +209,24 @@ def _indices_cabecalho(cabecalhos):
         chave = normalizar_chave(cabecalho)
         if chave in ("veiculo", "perfil do veiculo") and "veiculo" not in mapa:
             mapa["veiculo"] = indice
+        elif chave in ("status distancia", "status da distancia") and "status_distancia" not in mapa:
+            mapa["status_distancia"] = indice
         elif chave in ("distancia inicio km", "distancia inicial km") and "km_inicio" not in mapa:
             mapa["km_inicio"] = indice
         elif chave in ("distancia fim km", "distancia final km") and "km_fim" not in mapa:
             mapa["km_fim"] = indice
         elif chave in ("tarifa", "valor", "valor do servico") and "valor" not in mapa:
             mapa["valor"] = indice
+        elif chave in ("posicao ranking", "posicao no ranking", "ranking") and "ranking" not in mapa:
+            mapa["ranking"] = indice
+        elif chave in ("custo motorista", "custo do motorista") and "custo" not in mapa:
+            mapa["custo"] = indice
 
-    obrigatorios = ("veiculo", "km_inicio", "km_fim", "valor")
+    obrigatorios = ("veiculo", "km_inicio", "km_fim", "valor", "custo")
     if any(campo not in mapa for campo in obrigatorios):
         raise TabelaIndisponivel(
             "Cabeçalhos obrigatórios não encontrados: Veículo, Distância_Início_Km, "
-            "Distância_Fim_Km e Tarifa."
+            "Distância_Fim_Km, Tarifa e Custo motorista."
         )
     return mapa
 
@@ -241,6 +263,9 @@ def carregar_tabela_frete(caminho=None):
             km_inicio = parse_km(_celula(bruta, mapa["km_inicio"]))
             km_fim = parse_km(_celula(bruta, mapa["km_fim"]))
             valor = parse_money(_celula(bruta, mapa["valor"]))
+            custo = parse_money(_celula(bruta, mapa["custo"]))
+            ranking = _texto_ou_none(_celula(bruta, mapa.get("ranking")))
+            status_distancia = _texto_ou_none(_celula(bruta, mapa.get("status_distancia")))
             if km_inicio is None or km_fim is None or km_fim < km_inicio:
                 continue
             faixas.append(
@@ -249,6 +274,9 @@ def carregar_tabela_frete(caminho=None):
                     "km_inicio": km_inicio,
                     "km_fim": km_fim,
                     "valor": valor,
+                    "custo": custo,
+                    "ranking": ranking,
+                    "status_distancia": status_distancia,
                 }
             )
     finally:
@@ -269,6 +297,9 @@ def montar_indice_km(faixas):
         km_inicio = parse_km(bruta.get("km_inicio"))
         km_fim = parse_km(bruta.get("km_fim"))
         valor = parse_money(bruta.get("valor"))
+        custo = parse_money(bruta.get("custo"))
+        ranking = _texto_ou_none(bruta.get("ranking"))
+        status_distancia = _texto_ou_none(bruta.get("status_distancia"))
         if not veiculo or km_inicio is None or km_fim is None or km_fim < km_inicio:
             continue
         indice.adicionar(
@@ -278,6 +309,9 @@ def montar_indice_km(faixas):
                 km_inicio=km_inicio,
                 km_fim=km_fim,
                 valor=valor,
+                custo=custo,
+                ranking=ranking,
+                status_distancia=status_distancia,
             )
         )
 
@@ -358,10 +392,11 @@ def _resolver_tabela(rota, indice):
             "valor_spot_fonte": None,
             "valor_spot_status": STATUS_TABELA_INDISPONIVEL,
         }
-    valor, status = indice.resolver(
+    faixa, status = indice.resolver(
         rota.get("perfil_veiculo"),
         rota.get("km_rota"),
     )
+    valor = faixa.valor if faixa is not None else None
     return {
         "valor_spot": valor,
         "valor_spot_fonte": "tabela" if status == STATUS_OK else None,
