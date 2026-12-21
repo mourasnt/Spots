@@ -52,7 +52,9 @@ services:
       - ${SPOTS_SECRETS_DIR:-/home/ops/spots-secrets}/credentials.json:/app/credentials.json:ro
       - ${SPOTS_SECRETS_DIR:-/home/ops/spots-secrets}/credentials_sheets.json:/app/credentials_sheets.json:ro
       - ${SPOTS_SECRETS_DIR:-/home/ops/spots-secrets}/token.json:/app/token.json
-      - ./data/tabela_frete_spot_taskforce.xlsx:/app/data/tabela_frete_spot_taskforce.xlsx:ro
+      # Tabela de frete versionada em data/ e embutida na imagem (COPY . .).
+      # Sem bind mount relativo: o redeploy do Portainer resolve ./data no
+      # namespace dele (/data/compose/<id>) e o mount quebra o container.
     networks:
       - spots-net
       - proxy
