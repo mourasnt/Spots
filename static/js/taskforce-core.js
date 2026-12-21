@@ -129,6 +129,68 @@
     });
   }
 
+  function roundMoney(value) {
+    return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+  }
+
+  function valorRota(rota) {
+    if (!rota || typeof rota !== "object") return null;
+    const valor = rota.valor_spot;
+    if (typeof valor === "number") return Number.isFinite(valor) ? valor : null;
+    if (typeof valor === "string" && valor.trim() !== "") {
+      const parsed = Number(valor);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+    return null;
+  }
+
+  function valorPedido(doc) {
+    const rotas = Array.isArray(doc && doc.rotas) ? doc.rotas : [];
+    let total = 0;
+    let comValor = 0;
+    for (const rota of rotas) {
+      const valor = valorRota(rota);
+      if (valor == null) continue;
+      total += valor;
+      comValor += 1;
+    }
+    return { total: roundMoney(total), comValor: comValor, totalRotas: rotas.length };
+  }
+
+  function resumirValores(docs) {
+    let totalRotas = 0;
+    let rotasComValor = 0;
+    let valorTotal = 0;
+    let valorAceito = 0;
+    let valorNaoAceito = 0;
+    let valorAguardando = 0;
+
+    for (const doc of docs || []) {
+      for (const rota of doc.rotas || []) {
+        totalRotas += 1;
+        const valor = valorRota(rota);
+        if (valor == null) continue;
+        rotasComValor += 1;
+        valorTotal += valor;
+        if (doc.status === "aceito") valorAceito += valor;
+        else if (doc.status === "nao_aceito") valorNaoAceito += valor;
+        else if (doc.status === "aguardando_resposta") valorAguardando += valor;
+      }
+    }
+
+    valorTotal = roundMoney(valorTotal);
+    return {
+      totalRotas: totalRotas,
+      rotasComValor: rotasComValor,
+      valorTotal: valorTotal,
+      valorAceito: roundMoney(valorAceito),
+      valorNaoAceito: roundMoney(valorNaoAceito),
+      valorAguardando: roundMoney(valorAguardando),
+      cobertura: totalRotas > 0 ? rotasComValor / totalRotas : null,
+      mediaPorSpot: rotasComValor > 0 ? roundMoney(valorTotal / rotasComValor) : null,
+    };
+  }
+
   function resumir(docs) {
     const lista = docs || [];
     let aceitos = 0;
@@ -208,6 +270,46 @@
     return Array.from(mapa.values()).sort((a, b) => a.chave.localeCompare(b.chave));
   }
 
+  function agruparSerieValores(docs, granularidade) {
+    const porSemana = granularidade === "semana";
+    const mapa = new Map();
+
+    for (const doc of docs || []) {
+      const dia = localDateKey(doc.recebido_em);
+      if (!dia) continue;
+      const chave = porSemana ? semanaChave(dia) : dia;
+      let bucket = mapa.get(chave);
+      if (!bucket) {
+        bucket = {
+          chave: chave,
+          rotulo: rotuloDia(chave),
+          aceito: 0,
+          naoAceito: 0,
+          aguardando: 0,
+          total: 0,
+        };
+        mapa.set(chave, bucket);
+      }
+      for (const rota of doc.rotas || []) {
+        const valor = valorRota(rota);
+        if (valor == null) continue;
+        bucket.total += valor;
+        if (doc.status === "aceito") bucket.aceito += valor;
+        else if (doc.status === "nao_aceito") bucket.naoAceito += valor;
+        else if (doc.status === "aguardando_resposta") bucket.aguardando += valor;
+      }
+    }
+
+    const buckets = Array.from(mapa.values()).sort((a, b) => a.chave.localeCompare(b.chave));
+    for (const bucket of buckets) {
+      bucket.aceito = roundMoney(bucket.aceito);
+      bucket.naoAceito = roundMoney(bucket.naoAceito);
+      bucket.aguardando = roundMoney(bucket.aguardando);
+      bucket.total = roundMoney(bucket.total);
+    }
+    return buckets;
+  }
+
   function rankingRotas(docs, limite) {
     const maximo = Number.isInteger(limite) && limite > 0 ? limite : 8;
     const mapa = new Map();
@@ -247,6 +349,70 @@
     }
     itens.sort(function (a, b) {
       return b.total - a.total || a.rota.localeCompare(b.rota, "pt-BR");
+    });
+    return itens.slice(0, maximo);
+  }
+
+  function rankingRotasValores(docs, limite) {
+    const maximo = Number.isInteger(limite) && limite > 0 ? limite : 8;
+    const mapa = new Map();
+
+    for (const doc of docs || []) {
+      for (const rota of doc.rotas || []) {
+        const nome = String(rota.rota || rota.jira || "").trim();
+        if (!nome) continue;
+        const chave = normalizarTexto(nome);
+        let item = mapa.get(chave);
+        if (!item) {
+          item = {
+            rota: nome,
+            origem: rota.origem || "",
+            destino: rota.destino || "",
+            total: 0,
+            aceitos: 0,
+            naoAceitos: 0,
+            aguardando: 0,
+            taxaAceite: null,
+            valorTotal: 0,
+            valorAceito: 0,
+            valorNaoAceito: 0,
+            valorAguardando: 0,
+            rotasComValor: 0,
+          };
+          mapa.set(chave, item);
+        }
+        if (!item.origem && rota.origem) item.origem = rota.origem;
+        if (!item.destino && rota.destino) item.destino = rota.destino;
+        item.total += 1;
+        if (doc.status === "aceito") item.aceitos += 1;
+        else if (doc.status === "nao_aceito") item.naoAceitos += 1;
+        else if (doc.status === "aguardando_resposta") item.aguardando += 1;
+
+        const valor = valorRota(rota);
+        if (valor == null) continue;
+        item.rotasComValor += 1;
+        item.valorTotal += valor;
+        if (doc.status === "aceito") item.valorAceito += valor;
+        else if (doc.status === "nao_aceito") item.valorNaoAceito += valor;
+        else if (doc.status === "aguardando_resposta") item.valorAguardando += valor;
+      }
+    }
+
+    const itens = Array.from(mapa.values()).filter((item) => item.rotasComValor > 0);
+    for (const item of itens) {
+      const encerrados = item.aceitos + item.naoAceitos;
+      item.taxaAceite = encerrados > 0 ? item.aceitos / encerrados : null;
+      item.valorTotal = roundMoney(item.valorTotal);
+      item.valorAceito = roundMoney(item.valorAceito);
+      item.valorNaoAceito = roundMoney(item.valorNaoAceito);
+      item.valorAguardando = roundMoney(item.valorAguardando);
+    }
+    itens.sort(function (a, b) {
+      return (
+        b.valorTotal - a.valorTotal ||
+        b.total - a.total ||
+        a.rota.localeCompare(b.rota, "pt-BR")
+      );
     });
     return itens.slice(0, maximo);
   }
@@ -293,6 +459,8 @@
       "Respondido por",
       "Respondido em (SP)",
       "Trecho da resposta",
+      "Valor do spot (R$)",
+      "Fonte do valor",
     ];
     const linhas = [cabecalho.map(csvCell).join(",")];
 
@@ -301,6 +469,15 @@
       const resposta = doc.resposta || {};
       for (const rota of rotas) {
         const r = rota || {};
+        const valorSpot = valorRota(r);
+        const fonteSpot =
+          valorSpot == null
+            ? ""
+            : r.valor_spot_fonte === "email"
+              ? "E-mail"
+              : r.valor_spot_fonte === "tabela"
+                ? "Tabela"
+                : "";
         linhas.push(
           [
             doc.prl,
@@ -318,6 +495,8 @@
             resposta.remetente,
             resposta.recebido_em ? formatDateTimeSP(resposta.recebido_em) : "",
             resposta.trecho,
+            valorSpot == null ? "" : valorSpot.toFixed(2),
+            fonteSpot,
           ]
             .map(csvCell)
             .join(",")
@@ -388,10 +567,15 @@
     formatDateTimeSP: formatDateTimeSP,
     normalizarTexto: normalizarTexto,
     canonicalPrl: canonicalPrl,
+    valorRota: valorRota,
+    valorPedido: valorPedido,
+    resumirValores: resumirValores,
     filtrarPedidos: filtrarPedidos,
     resumir: resumir,
     agruparSerie: agruparSerie,
+    agruparSerieValores: agruparSerieValores,
     rankingRotas: rankingRotas,
+    rankingRotasValores: rankingRotasValores,
     matrizRitmo: matrizRitmo,
     paraCsv: paraCsv,
     compararPeriodoAnterior: compararPeriodoAnterior,

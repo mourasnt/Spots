@@ -7,6 +7,7 @@ from flask_login import login_required
 
 from taskforce.parser import canonical_prl, normalizar_chave
 from taskforce.store import TaskForceStore
+from taskforce.valores import enriquecer_documentos
 
 STATUS_VALIDOS = ("aguardando_resposta", "aceito", "nao_aceito")
 FUSO_NEGOCIO = ZoneInfo("America/Sao_Paulo")
@@ -80,7 +81,7 @@ def _doc_casa_com_rota(doc, termo_normalizado):
     return False
 
 
-def criar_blueprint_taskforce(redis_client):
+def criar_blueprint_taskforce(redis_client, provedor_valores=None):
     bp = Blueprint("taskforce_api", __name__)
     store = TaskForceStore(redis_client)
 
@@ -138,6 +139,16 @@ def criar_blueprint_taskforce(redis_client):
 
         total = len(filtrados)
         pagina = filtrados[offset:offset + limite]
+        forcar_tabela = str(request.args.get("forcar_tabela") or "").strip().lower() in (
+            "1",
+            "true",
+            "sim",
+        )
+        pagina = enriquecer_documentos(
+            pagina,
+            provedor=provedor_valores,
+            forcar=forcar_tabela,
+        )
         return jsonify(
             {
                 "success": True,

@@ -109,6 +109,34 @@
     </article>
   </section>
 
+  <section class="metric-band metric-band--values" id="tf-values-band" aria-label="Indicadores de valores">
+    <article class="metric">
+      <span class="metric__label">Valor total mapeado</span>
+      <strong class="metric__value" id="kpi-valor-total">—</strong>
+      <span class="metric__hint" id="kpi-valor-total-hint">spots com valor</span>
+    </article>
+    <article class="metric">
+      <span class="metric__label">Valor aceito</span>
+      <strong class="metric__value" id="kpi-valor-aceito">—</strong>
+      <span class="metric__hint">pedidos aceitos</span>
+    </article>
+    <article class="metric">
+      <span class="metric__label">Deixei de fazer</span>
+      <strong class="metric__value" id="kpi-valor-nao-aceito">—</strong>
+      <span class="metric__hint">pedidos não aceitos</span>
+    </article>
+    <article class="metric">
+      <span class="metric__label">Em aberto</span>
+      <strong class="metric__value" id="kpi-valor-aguardando">—</strong>
+      <span class="metric__hint">pedidos aguardando resposta</span>
+    </article>
+    <article class="metric">
+      <span class="metric__label">Valor médio por spot</span>
+      <strong class="metric__value" id="kpi-valor-medio">—</strong>
+      <span class="metric__hint">por spot com valor</span>
+    </article>
+  </section>
+
   <section class="dashboard-grid" aria-label="Gráficos do Task Force">
     <article class="panel chart-card chart-card--wide">
       <header class="panel__head">
@@ -116,7 +144,13 @@
           <h2 class="panel__title">Evolução dos pedidos</h2>
           <p class="panel__subtitle" id="evolution-subtitle">Pedidos por período</p>
         </div>
-        <div id="evolution-legend" class="chart-legend" aria-label="Legenda"></div>
+        <div class="panel__tools">
+          <div class="view-toggle" role="group" aria-label="Métrica da evolução">
+            <button type="button" class="segment is-active" data-value-toggle="evolucao" data-mode="pedidos" aria-pressed="true">Pedidos</button>
+            <button type="button" class="segment" data-value-toggle="evolucao" data-mode="reais" aria-pressed="false">R$</button>
+          </div>
+          <div id="evolution-legend" class="chart-legend" aria-label="Legenda"></div>
+        </div>
       </header>
       <div class="panel__body">
         <div id="chart-evolution" class="chart" role="img" aria-label="Gráfico de barras empilhadas com a evolução dos pedidos"></div>
@@ -131,7 +165,13 @@
       <header class="panel__head">
         <div>
           <h2 class="panel__title">Composição por status</h2>
-          <p class="panel__subtitle">Distribuição dos pedidos no recorte</p>
+          <p class="panel__subtitle" id="status-subtitle">Distribuição dos pedidos no recorte</p>
+        </div>
+        <div class="panel__tools">
+          <div class="view-toggle" role="group" aria-label="Métrica da composição por status">
+            <button type="button" class="segment is-active" data-value-toggle="status" data-mode="pedidos" aria-pressed="true">Pedidos</button>
+            <button type="button" class="segment" data-value-toggle="status" data-mode="reais" aria-pressed="false">R$</button>
+          </div>
         </div>
       </header>
       <div class="panel__body">
@@ -143,7 +183,13 @@
       <header class="panel__head">
         <div>
           <h2 class="panel__title">Rotas em destaque</h2>
-          <p class="panel__subtitle">Clique em uma rota para filtrar a tabela</p>
+          <p class="panel__subtitle" id="routes-subtitle">Clique em uma rota para filtrar a tabela</p>
+        </div>
+        <div class="panel__tools">
+          <div class="view-toggle" role="group" aria-label="Métrica das rotas em destaque">
+            <button type="button" class="segment is-active" data-value-toggle="rotas" data-mode="pedidos" aria-pressed="true">Pedidos</button>
+            <button type="button" class="segment" data-value-toggle="rotas" data-mode="reais" aria-pressed="false">R$</button>
+          </div>
         </div>
       </header>
       <div class="panel__body">
@@ -179,6 +225,7 @@
             <th scope="col" data-sort-th="status"><button type="button" class="sort-button" data-sort="status">Status</button></th>
             <th scope="col" data-sort-th="recebido_em"><button type="button" class="sort-button" data-sort="recebido_em">Recebido</button></th>
             <th scope="col">Corredor(es)</th>
+            <th scope="col" data-sort-th="valor"><button type="button" class="sort-button" data-sort="valor">Valor</button></th>
             <th scope="col">Resposta</th>
             <th scope="col">Prazo</th>
           </tr>

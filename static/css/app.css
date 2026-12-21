@@ -1470,6 +1470,21 @@ textarea.input {
   color: var(--success);
 }
 
+.metric-band--values {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin-top: 12px;
+}
+
+.metric-band--values .metric {
+  background: #fbfdff;
+}
+
+.metric-band--values .metric__value {
+  overflow-wrap: anywhere;
+  font-size: clamp(18px, 1.7vw, 24px);
+  letter-spacing: -0.03em;
+}
+
 .metric__hint.is-down {
   color: var(--danger);
 }
@@ -1510,6 +1525,29 @@ textarea.input {
 
 .chart-card .panel__body {
   padding: 10px 18px 18px;
+}
+
+.panel__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.view-toggle {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--ice-100);
+}
+
+.view-toggle .segment {
+  padding: 4px 10px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
 }
 
 .chart-legend {
@@ -2343,6 +2381,44 @@ textarea.input {
   font-size: 11.5px;
 }
 
+.route-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: #f7fbff;
+}
+
+.route-value__label {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.route-value__amount {
+  color: var(--navy-950);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.route-value__source {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.route-value--empty {
+  background: #fcfdff;
+}
+
+.route-value--empty .route-value__amount {
+  color: var(--muted-light);
+}
+
 .detail-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2494,6 +2570,18 @@ body.drawer-open {
 
   .metric__value {
     font-size: 26px;
+  }
+
+  .metric-band--values .metric__value {
+    font-size: 21px;
+  }
+
+  .panel__head {
+    flex-wrap: wrap;
+  }
+
+  .panel__tools {
+    justify-content: flex-start;
   }
 
   .donut-layout {

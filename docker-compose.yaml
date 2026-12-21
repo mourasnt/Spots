@@ -32,6 +32,11 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Defina ADMIN_PASSWORD no .env da stack}
       # Aponta para o Redis local deste docker-compose
       REDIS_URL: ${REDIS_URL:-redis://spots_redis:6379/0}
+      TASKFORCE_SHEET_ID: ${TASKFORCE_SHEET_ID:-1KieVP10o2zpy_DrXpFNT1rdOztEb-mb9Mwq6DerlCWE}
+      TASKFORCE_SHEET_TAB: ${TASKFORCE_SHEET_TAB:-Página1}
+      TASKFORCE_SHEETS_CREDENTIALS: /app/credentials_sheets.json
+    volumes:
+      - ./credentials_sheets.json:/app/credentials_sheets.json:ro
     networks:
       - spots-net
 

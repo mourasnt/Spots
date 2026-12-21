@@ -25,6 +25,7 @@
     sort: "recebido_em",
     dir: "desc",
     page: 1,
+    modo: { evolucao: "pedidos", status: "pedidos", rotas: "pedidos" },
   };
 
   let loading = false;
@@ -48,9 +49,33 @@
     maximumFractionDigits: 1,
   });
   const numberFormatter = new Intl.NumberFormat("pt-BR");
+  const currencyFormatter = new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const currencyCompactFormatter = new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+    notation: "compact",
+    maximumFractionDigits: 1,
+  });
 
   function byId(id) {
     return document.getElementById(id);
+  }
+
+  function formatCurrency(value) {
+    const numero = Number(value);
+    if (value == null || !Number.isFinite(numero)) return "—";
+    return currencyFormatter.format(numero);
+  }
+
+  function formatCurrencyCompact(value) {
+    const numero = Number(value);
+    if (value == null || !Number.isFinite(numero)) return "—";
+    return currencyCompactFormatter.format(numero);
   }
 
   function todaySP() {
@@ -88,7 +113,7 @@
       : "todos";
     state.q = (params.get("q") || "").trim();
     state.selectedPrl = params.get("prl") || "";
-    state.sort = ["recebido_em", "prl", "status"].includes(params.get("sort"))
+    state.sort = ["recebido_em", "prl", "status", "valor"].includes(params.get("sort"))
       ? params.get("sort")
       : "recebido_em";
     state.dir = params.get("dir") === "asc" ? "asc" : "desc";
@@ -134,6 +159,15 @@
       } else {
         th.setAttribute("aria-sort", "none");
       }
+    });
+  }
+
+  function syncValueToggles() {
+    document.querySelectorAll("[data-value-toggle]").forEach(function (button) {
+      const painel = button.dataset.valueToggle;
+      const ativo = (state.modo[painel] || "pedidos") === button.dataset.mode;
+      button.classList.toggle("is-active", ativo);
+      button.setAttribute("aria-pressed", String(ativo));
     });
   }
 
@@ -211,6 +245,25 @@
     if (classe) el.classList.add(classe);
   }
 
+  function renderValoresKpis(valores) {
+    const semValores = valores.rotasComValor === 0;
+    byId("kpi-valor-total").textContent = semValores ? "—" : formatCurrency(valores.valorTotal);
+    byId("kpi-valor-aceito").textContent = semValores ? "—" : formatCurrency(valores.valorAceito);
+    byId("kpi-valor-nao-aceito").textContent = semValores ? "—" : formatCurrency(valores.valorNaoAceito);
+    byId("kpi-valor-aguardando").textContent = semValores ? "—" : formatCurrency(valores.valorAguardando);
+    byId("kpi-valor-medio").textContent = semValores ? "—" : formatCurrency(valores.mediaPorSpot);
+
+    const hint = byId("kpi-valor-total-hint");
+    if (!hint) return;
+    if (!valores.totalRotas) {
+      hint.textContent = "sem rotas no recorte";
+    } else if (semValores) {
+      hint.textContent = `0 de ${numberFormatter.format(valores.totalRotas)} spots com valor — códigos sem correspondência na tabela`;
+    } else {
+      hint.textContent = `${numberFormatter.format(valores.rotasComValor)} de ${numberFormatter.format(valores.totalRotas)} spots com valor (${formatPercent(valores.cobertura)})`;
+    }
+  }
+
   function renderKpis(filtered) {
     const resumo = core.resumir(filtered);
     byId("kpi-total").textContent = ui.formatNumber(resumo.total);
@@ -219,6 +272,7 @@
     byId("kpi-nao-aceitos").textContent = ui.formatNumber(resumo.naoAceitos);
     byId("kpi-aguardando").textContent = ui.formatNumber(resumo.aguardando);
     byId("kpi-tempo").textContent = formatDuration(resumo.tempoMedioRespostaMs);
+    renderValoresKpis(core.resumirValores(filtered));
 
     const dias = periodoEmDias();
     const ref = referenciaComparacao();
@@ -316,6 +370,7 @@
   }
 
   function renderEvolution(filtered) {
+    const modoReais = state.modo.evolucao === "reais";
     const subtitulo = byId("evolution-subtitle");
     const legenda = byId("evolution-legend");
     const container = byId("chart-evolution");
@@ -330,9 +385,17 @@
       if (datas.length) intervalo = diffDaysInclusive(datas[0], datas[datas.length - 1]);
     }
     const granularidade = intervalo && intervalo > 31 ? "semana" : "dia";
-    if (subtitulo) subtitulo.textContent = granularidade === "semana" ? "Pedidos por semana" : "Pedidos por dia";
+    if (subtitulo) {
+      if (modoReais) {
+        subtitulo.textContent = granularidade === "semana" ? "Valor dos spots por semana" : "Valor dos spots por dia";
+      } else {
+        subtitulo.textContent = granularidade === "semana" ? "Pedidos por semana" : "Pedidos por dia";
+      }
+    }
 
-    const serie = core.agruparSerie(filtered, granularidade);
+    const serie = modoReais
+      ? core.agruparSerieValores(filtered, granularidade)
+      : core.agruparSerie(filtered, granularidade);
     if (legenda) {
       legenda.innerHTML = STATUS_LIST.map(
         (item) =>
@@ -344,20 +407,28 @@
       if (tableWrap) tableWrap.innerHTML = "";
       return;
     }
+    if (modoReais && !serie.some((ponto) => ponto.total > 0)) {
+      container.innerHTML = emptyChart("Sem valores mapeados no período.");
+      if (tableWrap) tableWrap.innerHTML = "";
+      return;
+    }
 
     const W = 780;
     const H = 270;
-    const margem = { top: 22, right: 14, bottom: 38, left: 40 };
+    const margem = { top: 22, right: 14, bottom: 38, left: modoReais ? 64 : 40 };
     const plotW = W - margem.left - margem.right;
     const plotH = H - margem.top - margem.bottom;
-    const maxValor = Math.max(...serie.map((p) => p.total), 1);
+    const maxValor = Math.max(...serie.map((p) => p.total), modoReais ? 0.01 : 1);
     const escala = escalaY(maxValor);
     const slot = plotW / serie.length;
     const barW = Math.max(4, Math.min(30, slot * 0.58));
     const yBase = margem.top + plotH;
+    const descricao = modoReais
+      ? `Evolução do valor dos spots por ${granularidade === "semana" ? "semana" : "dia"}`
+      : `Evolução dos pedidos por ${granularidade === "semana" ? "semana" : "dia"}`;
 
     const partes = [
-      `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolução dos pedidos por ${granularidade === "semana" ? "semana" : "dia"}">`,
+      `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${ui.escapeHtml(descricao)}">`,
     ];
 
     escala.ticks.forEach(function (tick) {
@@ -366,7 +437,7 @@
         `<line x1="${margem.left}" y1="${y.toFixed(1)}" x2="${W - margem.right}" y2="${y.toFixed(1)}" stroke="#E3EAF4" stroke-width="1"/>`
       );
       partes.push(
-        `<text x="${margem.left - 8}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="10" fill="#7A879E">${ui.escapeHtml(tick)}</text>`
+        `<text x="${margem.left - 8}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="10" fill="#7A879E">${ui.escapeHtml(modoReais ? formatCurrencyCompact(tick) : tick)}</text>`
       );
     });
 
@@ -374,7 +445,9 @@
 
     serie.forEach(function (ponto, indice) {
       const x = margem.left + slot * indice + (slot - barW) / 2;
-      const tooltip = `${ponto.rotulo} · Total ${ponto.total} · Aceitos ${ponto.aceito} · Não aceitos ${ponto.naoAceito} · Aguardando ${ponto.aguardando}`;
+      const tooltip = modoReais
+        ? `${ponto.rotulo} · Total ${formatCurrency(ponto.total)} · Aceitos ${formatCurrency(ponto.aceito)} · Não aceitos ${formatCurrency(ponto.naoAceito)} · Aguardando ${formatCurrency(ponto.aguardando)}`
+        : `${ponto.rotulo} · Total ${ponto.total} · Aceitos ${ponto.aceito} · Não aceitos ${ponto.naoAceito} · Aguardando ${ponto.aguardando}`;
       let cursorY = yBase;
 
       STATUS_LIST.forEach(function (status) {
@@ -395,8 +468,9 @@
 
       if (serie.length <= 14) {
         const alturaTotalBarra = (ponto.total / escala.top) * plotH;
+        const rotuloTotal = modoReais ? formatCurrencyCompact(ponto.total) : ponto.total;
         partes.push(
-          `<text x="${(x + barW / 2).toFixed(1)}" y="${(yBase - alturaTotalBarra - 6).toFixed(1)}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" fill="#2F3C5A">${ponto.total}</text>`
+          `<text x="${(x + barW / 2).toFixed(1)}" y="${(yBase - alturaTotalBarra - 6).toFixed(1)}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="${modoReais ? 9 : 10}" font-weight="600" fill="#2F3C5A">${ui.escapeHtml(rotuloTotal)}</text>`
         );
       }
 
@@ -414,10 +488,11 @@
     container.innerHTML = partes.join("");
 
     if (tableWrap) {
+      const formatar = modoReais ? formatCurrency : (valor) => valor;
       const linhas = serie
         .map(
           (p) =>
-            `<tr><td>${ui.escapeHtml(p.rotulo)}</td><td>${p.aceito}</td><td>${p.naoAceito}</td><td>${p.aguardando}</td><td>${p.total}</td></tr>`
+            `<tr><td>${ui.escapeHtml(p.rotulo)}</td><td>${ui.escapeHtml(formatar(p.aceito))}</td><td>${ui.escapeHtml(formatar(p.naoAceito))}</td><td>${ui.escapeHtml(formatar(p.aguardando))}</td><td>${ui.escapeHtml(formatar(p.total))}</td></tr>`
         )
         .join("");
       tableWrap.innerHTML = `<div class="table-wrap"><table class="mini-table"><thead><tr><th scope="col">Período</th><th scope="col">Aceitos</th><th scope="col">Não aceitos</th><th scope="col">Aguardando</th><th scope="col">Total</th></tr></thead><tbody>${linhas}</tbody></table></div>`;
@@ -427,25 +502,45 @@
 
   function renderStatus(filtered) {
     const container = byId("chart-status");
+    const subtitle = byId("status-subtitle");
+    const modoReais = state.modo.status === "reais";
     const resumo = core.resumir(filtered);
+    if (subtitle) {
+      subtitle.textContent = modoReais
+        ? "Valor dos spots por status no recorte"
+        : "Distribuição dos pedidos no recorte";
+    }
     if (!resumo.total) {
       container.innerHTML = emptyChart("Sem pedidos para distribuir por status.");
       return;
     }
 
+    const resumoValores = modoReais ? core.resumirValores(filtered) : null;
+    const total = modoReais ? resumoValores.valorTotal : resumo.total;
+    if (modoReais && total <= 0) {
+      container.innerHTML = emptyChart("Sem valores mapeados no período.");
+      return;
+    }
+
     const raio = 70;
     const circunferencia = 2 * Math.PI * raio;
-    const valores = {
-      aceito: resumo.aceitos,
-      nao_aceito: resumo.naoAceitos,
-      aguardando_resposta: resumo.aguardando,
-    };
-    const gap = resumo.total > 1 ? 2 : 0;
+    const valores = modoReais
+      ? {
+          aceito: resumoValores.valorAceito,
+          nao_aceito: resumoValores.valorNaoAceito,
+          aguardando_resposta: resumoValores.valorAguardando,
+        }
+      : {
+          aceito: resumo.aceitos,
+          nao_aceito: resumo.naoAceitos,
+          aguardando_resposta: resumo.aguardando,
+        };
+    const gap = total > 1 ? 2 : 0;
     let offset = 0;
     const arcos = STATUS_LIST.map(function (item) {
       const count = valores[item.key] || 0;
       if (!count) return "";
-      const tamanho = (count / resumo.total) * circunferencia;
+      const tamanho = (count / total) * circunferencia;
       const arco = Math.max(tamanho - gap, 0.5);
       const dash = `${arco.toFixed(2)} ${(circunferencia - arco).toFixed(2)}`;
       const elemento = `<circle cx="110" cy="110" r="${raio}" fill="none" stroke="${item.color}" stroke-width="24" stroke-dasharray="${dash}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 110 110)"/>`;
@@ -453,19 +548,25 @@
       return elemento;
     }).join("");
 
+    const formatar = modoReais ? formatCurrency : ui.formatNumber;
     const legenda = STATUS_LIST.map(function (item) {
       const count = valores[item.key] || 0;
-      const percentual = resumo.total ? count / resumo.total : 0;
-      return `<li class="donut-legend__item"><span class="status-pill ${ui.statusClass(item.key)}">${ui.escapeHtml(item.label)}</span><span class="donut-legend__value"><strong>${ui.formatNumber(count)}</strong><small>${formatPercent(percentual)}</small></span></li>`;
+      const percentual = total ? count / total : 0;
+      return `<li class="donut-legend__item"><span class="status-pill ${ui.statusClass(item.key)}">${ui.escapeHtml(item.label)}</span><span class="donut-legend__value"><strong>${ui.escapeHtml(formatar(count))}</strong><small>${formatPercent(percentual)}</small></span></li>`;
     }).join("");
+    const descricao = modoReais
+      ? `Valores por status: ${formatCurrency(resumoValores.valorAceito)} aceitos, ${formatCurrency(resumoValores.valorNaoAceito)} não aceitos, ${formatCurrency(resumoValores.valorAguardando)} aguardando`
+      : `Pedidos por status: ${resumo.aceitos} aceitos, ${resumo.naoAceitos} não aceitos, ${resumo.aguardando} aguardando`;
+    const centro = modoReais ? formatCurrencyCompact(total) : ui.formatNumber(total);
+    const rotuloCentro = modoReais ? "VALOR MAPEADO" : "PEDIDOS";
 
     container.innerHTML = `
       <div class="donut-layout">
-        <svg viewBox="0 0 220 220" role="img" aria-label="Pedidos por status: ${ui.escapeHtml(`${resumo.aceitos} aceitos, ${resumo.naoAceitos} não aceitos, ${resumo.aguardando} aguardando`)}">
+        <svg viewBox="0 0 220 220" role="img" aria-label="${ui.escapeHtml(descricao)}">
           <circle cx="110" cy="110" r="${raio}" fill="none" stroke="#E8EEF7" stroke-width="24"/>
           ${arcos}
-          <text x="110" y="106" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="34" font-weight="600" fill="#121A35">${ui.formatNumber(resumo.total)}</text>
-          <text x="110" y="128" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" letter-spacing="0.12em" fill="#64708B">PEDIDOS</text>
+          <text x="110" y="106" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="${modoReais ? 21 : 34}" font-weight="600" fill="#121A35">${ui.escapeHtml(centro)}</text>
+          <text x="110" y="128" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" letter-spacing="0.12em" fill="#64708B">${rotuloCentro}</text>
         </svg>
         <ul class="donut-legend">${legenda}</ul>
       </div>`;
@@ -473,20 +574,36 @@
 
   function renderRoutes(filtered) {
     const container = byId("chart-routes");
-    const ranking = core.rankingRotas(filtered, 8);
+    const subtitle = byId("routes-subtitle");
+    const modoReais = state.modo.rotas === "reais";
+    if (subtitle) {
+      subtitle.textContent = modoReais
+        ? "Valor por rota · clique para filtrar a tabela"
+        : "Clique em uma rota para filtrar a tabela";
+    }
+    const ranking = modoReais ? core.rankingRotasValores(filtered, 8) : core.rankingRotas(filtered, 8);
     if (!ranking.length) {
-      container.innerHTML = emptyChart("Nenhuma rota Task Force no período.");
+      container.innerHTML = emptyChart(
+        modoReais ? "Sem valores mapeados no período." : "Nenhuma rota Task Force no período."
+      );
       return;
     }
-    const maior = ranking[0].total || 1;
+    const maior = (modoReais ? ranking[0].valorTotal : ranking[0].total) || 1;
     container.innerHTML = `<div class="rank-list">${ranking
       .map(function (item) {
-        const largura = Math.max(4, Math.round((item.total / maior) * 100));
+        const metrica = modoReais ? item.valorTotal : item.total;
+        const largura = Math.max(4, Math.round((metrica / maior) * 100));
         const taxa = item.taxaAceite == null ? "—" : formatPercent(item.taxaAceite);
+        const contagem = modoReais ? formatCurrency(item.valorTotal) : ui.formatNumber(item.total);
+        const resumoEsquerda = modoReais
+          ? `${numberFormatter.format(item.rotasComValor)} de ${numberFormatter.format(item.total)} ${item.total === 1 ? "spot" : "spots"} com valor`
+          : item.total === 1
+            ? "1 pedido"
+            : `${item.total} pedidos`;
         return `<button type="button" class="rank-item" data-route="${ui.escapeHtml(item.rota)}" aria-label="Filtrar pedidos pela rota ${ui.escapeHtml(item.rota)}">
           <span class="rank-item__top">
             <span class="rank-name" title="${ui.escapeHtml(item.rota)}">${ui.escapeHtml(item.rota)}</span>
-            <span class="rank-count">${ui.formatNumber(item.total)}</span>
+            <span class="rank-count">${ui.escapeHtml(contagem)}</span>
           </span>
           <span class="corridor corridor--stacked">
             <span class="corridor__node" title="${ui.escapeHtml(item.origem || "—")}">${ui.escapeHtml(item.origem || "—")}</span>
@@ -495,7 +612,7 @@
           </span>
           <span class="rank-bar"><span style="width:${largura}%"></span></span>
           <span class="rank-meta">
-            <span>${item.total === 1 ? "1 pedido" : `${item.total} pedidos`}</span>
+            <span>${ui.escapeHtml(resumoEsquerda)}</span>
             <span>${taxa === "—" ? "sem encerrados" : `${taxa} de aceite`}</span>
           </span>
         </button>`;
@@ -546,6 +663,17 @@
   function ordenarDocs(docs) {
     const lista = docs.slice();
     lista.sort(function (a, b) {
+      if (state.sort === "valor") {
+        const va = core.valorPedido(a);
+        const vb = core.valorPedido(b);
+        const aTem = va.comValor > 0;
+        const bTem = vb.comValor > 0;
+        if (aTem !== bTem) return aTem ? -1 : 1;
+        let cmp = 0;
+        if (aTem && bTem) cmp = va.total - vb.total;
+        if (cmp === 0) cmp = core.canonicalPrl(a.prl).localeCompare(core.canonicalPrl(b.prl), "pt-BR");
+        return state.dir === "asc" ? cmp : -cmp;
+      }
       let cmp = 0;
       if (state.sort === "recebido_em") {
         cmp = new Date(a.recebido_em).getTime() - new Date(b.recebido_em).getTime();
@@ -577,6 +705,15 @@
     return `<div class="order-corridors">${html}${extra}</div>`;
   }
 
+  function valorHtml(doc) {
+    const valor = core.valorPedido(doc);
+    if (!valor.totalRotas) return '<span class="cell-muted">—</span>';
+    if (!valor.comValor) {
+      return `<span class="cell-muted">—</span><span class="cell-sub">0 de ${valor.totalRotas} ${valor.totalRotas === 1 ? "spot" : "spots"} com valor</span>`;
+    }
+    return `<span class="cell-main mono">${ui.escapeHtml(formatCurrency(valor.total))}</span><span class="cell-sub">${valor.comValor} de ${valor.totalRotas} ${valor.totalRotas === 1 ? "spot" : "spots"} com valor</span>`;
+  }
+
   function respostaHtml(doc) {
     if (!doc.resposta) return '<span class="cell-muted">Sem resposta</span>';
     const nome = doc.resposta.nome || doc.resposta.remetente || "Resposta";
@@ -604,7 +741,7 @@
 
     if (!total) {
       const vazioBanco = state.all.length === 0;
-      tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><strong>${vazioBanco ? "Nenhum pedido Task Force no banco" : "Nenhum pedido encontrado"}</strong><p>${vazioBanco ? "O monitor preenche os pedidos conforme eles chegam." : "Ajuste o período, o status ou a busca para ver outros pedidos."}</p></div></td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><strong>${vazioBanco ? "Nenhum pedido Task Force no banco" : "Nenhum pedido encontrado"}</strong><p>${vazioBanco ? "O monitor preenche os pedidos conforme eles chegam." : "Ajuste o período, o status ou a busca para ver outros pedidos."}</p></div></td></tr>`;
     } else {
       tbody.innerHTML = ordered
         .slice(inicio, fim)
@@ -616,6 +753,7 @@
             <td><span class="status-pill ${ui.statusClass(doc.status)}">${ui.escapeHtml(ui.statusLabel(doc.status))}</span></td>
             <td><span class="mono">${ui.escapeHtml(ui.formatDateSP(doc.recebido_em))}</span><span class="cell-sub">${ui.escapeHtml(horaSP(doc.recebido_em))}</span></td>
             <td>${corridorsHtml(doc)}</td>
+            <td>${valorHtml(doc)}</td>
             <td>${respostaHtml(doc)}</td>
             <td>${prazoHtml(doc)}</td>
           </tr>`;
@@ -677,6 +815,31 @@
     return precisa;
   }
 
+  function valorDetalhe(rota) {
+    const valor = core.valorRota(rota);
+    const status = rota.valor_spot_status;
+    if (valor != null) {
+      const fonte = rota.valor_spot_fonte === "email" ? "E-mail" : rota.valor_spot_fonte === "tabela" ? "Tabela" : "";
+      return `<div class="route-value">
+        <span class="route-value__label">Valor do spot</span>
+        <strong class="route-value__amount mono">${ui.escapeHtml(formatCurrency(valor))}</strong>
+        ${fonte ? `<span class="route-value__source">Fonte: ${ui.escapeHtml(fonte)}</span>` : ""}
+      </div>`;
+    }
+    const motivos = {
+      sem_correspondencia: "Origem/destino sem correspondência na tabela de valores.",
+      ambiguo: "Mais de um valor possível na tabela para esta rota.",
+      sem_valor_valido: "A tabela não tem valor válido para esta rota.",
+      tabela_indisponivel: "Tabela de valores indisponível no momento.",
+    };
+    if (!status && !rota.valor_spot) return "";
+    return `<div class="route-value route-value--empty">
+      <span class="route-value__label">Valor do spot</span>
+      <strong class="route-value__amount mono">—</strong>
+      <span class="route-value__source">${ui.escapeHtml(motivos[status] || "Valor não disponível.")}</span>
+    </div>`;
+  }
+
   function buildRouteDetail(rota, index) {
     const origem = rota.origem || "—";
     const destino = rota.destino || "—";
@@ -714,6 +877,7 @@
           <span class="corridor__node" title="${ui.escapeHtml(destino)}">${ui.escapeHtml(destino)}</span>
         </div>
       </header>
+      ${valorDetalhe(rota)}
       ${campos ? `<dl class="detail-grid">${campos}</dl>` : ""}
       ${brutos}
     </article>`;
@@ -806,12 +970,13 @@
     updateUrl();
   }
 
-  async function fetchAllDocs() {
+  async function fetchAllDocs(forcarTabela) {
     let offset = 0;
     let total = null;
     const todos = [];
     for (let pagina = 0; pagina < 100; pagina += 1) {
-      const resposta = await fetch(`/api/taskforce?limit=200&offset=${offset}`, {
+      const extra = forcarTabela && pagina === 0 ? "&forcar_tabela=1" : "";
+      const resposta = await fetch(`/api/taskforce?limit=200&offset=${offset}${extra}`, {
         credentials: "same-origin",
         headers: { Accept: "application/json" },
       });
@@ -845,11 +1010,11 @@
     if (exportar) exportar.disabled = on || !lastFilteredCount;
   }
 
-  async function carregarDados() {
+  async function carregarDados(forcarTabela) {
     if (loading) return;
     setLoadingState(true);
     try {
-      const docs = await fetchAllDocs();
+      const docs = await fetchAllDocs(Boolean(forcarTabela));
       state.all = docs;
       loading = false;
       byId("tf-loading").hidden = true;
@@ -971,8 +1136,22 @@
       else updateUrl();
     });
 
-    byId("tf-refresh").addEventListener("click", carregarDados);
-    byId("tf-retry").addEventListener("click", carregarDados);
+    byId("tf-refresh").addEventListener("click", function () {
+      carregarDados(true);
+    });
+    byId("tf-retry").addEventListener("click", function () {
+      carregarDados(false);
+    });
+
+    document.querySelectorAll("[data-value-toggle]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        const painel = button.dataset.valueToggle;
+        if (!painel || !state.modo[painel]) return;
+        state.modo[painel] = button.dataset.mode;
+        syncValueToggles();
+        if (state.all.length) renderAll();
+      });
+    });
     byId("tf-export").addEventListener("click", exportarCsv);
 
     document.querySelectorAll(".sort-button").forEach(function (button) {
@@ -1063,7 +1242,8 @@
     if (!byId("tf-content")) return;
     parseUrlState();
     syncFilterControls();
+    syncValueToggles();
     bindEvents();
-    carregarDados();
+    carregarDados(false);
   });
 })();

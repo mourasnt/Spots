@@ -20,6 +20,7 @@ CAMPOS_CANONICOS = (
     "tipo_operacao",
     "transportadora",
     "valor_frete",
+    "valor_spot",
     "solicitante",
     "jira",
 )
@@ -44,6 +45,8 @@ ALIASES_CABECALHO = {
     "frete": "valor_frete",
     "valor do frete": "valor_frete",
     "valor frete": "valor_frete",
+    "valor do spot": "valor_spot",
+    "valor spot": "valor_spot",
     "jira": "jira",
     "prl": "jira",
 }
