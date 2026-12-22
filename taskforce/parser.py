@@ -51,6 +51,12 @@ ALIASES_CABECALHO = {
     "prl": "jira",
 }
 
+TIPOS_MONITORADOS = {
+    "task force",
+    "transferencia de insumos",
+    "transferencia insumos",
+}
+
 
 def normalizar_chave(texto):
     """Normaliza cabeçalhos/valores: sem acento, minúsculo, só alfanumérico."""
@@ -85,7 +91,7 @@ def _cabecalhos_da_linha(tr):
 
 
 def linha_e_task_force(cabecalhos, valores):
-    """Informa se a linha tem Tipo de operação = Task Force pelo cabeçalho."""
+    """Informa se a linha é monitorável como Task Force (Task Force ou Insumos)."""
     mapa = {}
     for indice, cabecalho in enumerate(cabecalhos or []):
         campo = ALIASES_CABECALHO.get(normalizar_chave(cabecalho))
@@ -95,7 +101,7 @@ def linha_e_task_force(cabecalhos, valores):
     indice_tipo = mapa.get("tipo_operacao")
     if indice_tipo is None or indice_tipo >= len(valores or []):
         return False
-    return normalizar_chave(valores[indice_tipo]) == "task force"
+    return normalizar_chave(valores[indice_tipo]) in TIPOS_MONITORADOS
 
 
 def parse_email_taskforce(assunto, html):

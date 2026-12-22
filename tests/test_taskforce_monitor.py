@@ -170,6 +170,30 @@ def test_descoberta_inicial_processa_apenas_taskforce_e_salva_checkpoint(redis_c
     assert store.email_avaliado("msg-re") is True
 
 
+def test_descoberta_inicial_inclui_insumos_como_task_force(redis_client, agora):
+    store = TaskForceStore(redis_client)
+    gmail = FakeGmail()
+    recebido = agora - timedelta(minutes=30)
+    gmail.add_message(
+        _pedido(
+            msg_id="msg-insumos",
+            thread_id="thread-insumos",
+            recebido_em=recebido,
+            prl="PRL-4001",
+            rota="R-IN",
+            tipo="Transferência de Insumos",
+        )
+    )
+
+    resultado = processar_taskforce(gmail, store, agora)
+
+    assert resultado["pedidos_avaliados"] == 1
+    assert resultado["prls_criados"] == 1
+    doc = store.obter("PRL-4001")
+    assert doc is not None
+    assert doc["rotas"][0]["tipo_operacao"] == "Transferência de Insumos"
+
+
 def test_descoberta_inicial_importa_emails_dos_ultimos_tres_meses(redis_client, agora):
     store = TaskForceStore(redis_client)
     gmail = FakeGmail()

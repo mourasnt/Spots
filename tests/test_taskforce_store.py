@@ -153,3 +153,12 @@ def test_janela_inicial_concluida_marca_e_consulta(redis_client):
     store.marcar_janela_inicial_concluida(quando)
 
     assert store.janela_inicial_concluida() is True
+
+
+def test_janela_inicial_concluida_ignora_marca_de_escopo_antigo(redis_client):
+    from taskforce.store import CHAVE_JANELA_INICIAL_CONCLUIDA
+
+    store = TaskForceStore(redis_client)
+    redis_client.set(CHAVE_JANELA_INICIAL_CONCLUIDA, "2026-12-21T20:29:04.717303+00:00")
+
+    assert store.janela_inicial_concluida() is False

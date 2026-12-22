@@ -17,7 +17,7 @@ AGORA = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
 
 
 def _pedido_insumos(msg_id="msg-ins", thread_id="thread-ins", recebido_em=None):
-    recebido_em = recebido_em or AGORA - timedelta(days=30)
+    recebido_em = recebido_em or AGORA - timedelta(minutes=30)
     linha = list(LINHA_TASKFORCE_5057)
     linha[11] = "Transferência de Insumos"
     assunto, html = montar_email_taskforce([linha], cabecalhos=CABECALHOS_TASKFORCE)
@@ -142,22 +142,23 @@ def test_backfill_ignora_resposta_enviada_depois_da_janela(redis_client):
     assert doc["verificacao_final_em"] == AGORA.isoformat()
 
 
-def test_backfill_ignora_insumos_mas_marca_email_como_avaliado(redis_client):
+def test_backfill_monitora_insumos(redis_client):
     store = TaskForceStore(redis_client)
     gmail = FakeGmail()
     gmail.add_message(_pedido_insumos())
 
     resumo = executar_backfill(gmail, store, dias=90, agora=AGORA)
 
-    assert store.listar() == []
-    assert store.email_avaliado("msg-ins") is True
+    doc = store.obter("PRL-5057")
+    assert doc is not None
+    assert doc["rotas"][0]["tipo_operacao"] == "Transferência de Insumos"
     assert resumo == {
         "emails_avaliados": 1,
-        "prls_criados": 0,
-        "prls_atualizados": 0,
+        "prls_criados": 1,
+        "prls_atualizados": 1,
         "aceitos": 0,
         "nao_aceitos": 0,
-        "aguardando": 0,
+        "aguardando": 1,
     }
 
 

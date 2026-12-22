@@ -54,24 +54,51 @@ def test_parse_exemplo_taskforce_real():
     assert rota["campos"]["R$ Frete"] == "Conforme tabela"
 
 
-def test_ignora_transferencia_de_insumos():
+def test_monitora_transferencia_de_insumos_como_task_force():
     linha = list(LINHA_TASKFORCE_5057)
     linha[11] = "Transferência de Insumos"
     assunto, html = montar_email_taskforce([linha])
 
-    assert parse_email_taskforce(assunto, html) == []
+    grupos = parse_email_taskforce(assunto, html)
+
+    assert len(grupos) == 1
+    grupo = grupos[0]
+    assert grupo["prl"] == "PRL-5057"
+    assert len(grupo["rotas"]) == 1
+    assert grupo["rotas"][0]["tipo_operacao"] == "Transferência de Insumos"
 
 
-def test_mantem_somente_linhas_taskforce_em_email_misto():
+def test_monitora_transferencia_insumos_sem_preposicao():
+    linha = list(LINHA_TASKFORCE_5057)
+    linha[11] = "Transferência Insumos"
+    assunto, html = montar_email_taskforce([linha])
+
+    grupos = parse_email_taskforce(assunto, html)
+
+    assert len(grupos) == 1
+    assert grupos[0]["prl"] == "PRL-5057"
+
+
+def test_monitora_taskforce_e_insumos_no_mesmo_email():
     insumos = list(LINHA_TASKFORCE_5057)
     insumos[11] = "Transferência de Insumos"
     insumos[2] = "LSP-999"
+    insumos[15] = "PRL-5058"
     assunto, html = montar_email_taskforce([insumos, LINHA_TASKFORCE_5057])
 
     grupos = parse_email_taskforce(assunto, html)
 
-    assert [g["prl"] for g in grupos] == ["PRL-5057"]
-    assert [r["rota"] for r in grupos[0]["rotas"]] == ["LSP-126"]
+    assert [g["prl"] for g in grupos] == ["PRL-5058", "PRL-5057"]
+    assert [r["rota"] for r in grupos[0]["rotas"]] == ["LSP-999"]
+    assert [r["rota"] for r in grupos[1]["rotas"]] == ["LSP-126"]
+
+
+def test_ignora_tipos_fora_do_escopo_do_monitor():
+    for tipo in ("Campanha", "Devolução Spot RTS", "Transferência de Equipamento"):
+        linha = list(LINHA_TASKFORCE_5057)
+        linha[11] = tipo
+        assunto, html = montar_email_taskforce([linha])
+        assert parse_email_taskforce(assunto, html) == []
 
 
 def test_mapeia_colunas_por_cabecalho_com_ordem_diferente_e_coluna_extra():
@@ -125,9 +152,11 @@ def test_deduplica_linhas_identicas_e_agrupa_por_prl():
     assert [r["rota"] for r in grupos[1]["rotas"]] == ["LSP-126"]
 
 
-def test_linha_e_task_force_detecta_pela_coluna_tipo_de_operacao():
+def test_linha_e_task_force_detecta_tipos_monitorados():
     assert linha_e_task_force(["Origem", "Tipo de operação"], ["X", "Task Force"]) is True
-    assert linha_e_task_force(["Origem", "Tipo de operação"], ["X", "Transferência de Insumos"]) is False
+    assert linha_e_task_force(["Origem", "Tipo de operação"], ["X", "Transferência de Insumos"]) is True
+    assert linha_e_task_force(["Origem", "Tipo de operação"], ["X", "Transferência Insumos"]) is True
+    assert linha_e_task_force(["Origem", "Tipo de operação"], ["X", "Campanha"]) is False
     assert linha_e_task_force(["Origem", "Destino"], ["X", "Task Force"]) is False
 
 

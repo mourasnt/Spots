@@ -6,6 +6,7 @@ CHAVE_PRLS = "taskforce:prls"
 CHAVE_EMAILS_AVALIADOS = "taskforce:processed_emails"
 CHAVE_ULTIMO_SCAN = "taskforce:ultimo_scan"
 CHAVE_JANELA_INICIAL_CONCLUIDA = "taskforce:janela_inicial_concluida"
+ESCOPO_JANELA_INICIAL = "insumos-1"
 
 
 def _iso(quando):
@@ -48,10 +49,11 @@ class TaskForceStore:
         self.redis.set(CHAVE_ULTIMO_SCAN, _iso(quando))
 
     def janela_inicial_concluida(self):
-        return bool(self.redis.get(CHAVE_JANELA_INICIAL_CONCLUIDA))
+        """Marca concluída apenas quando o escopo atual já foi importado."""
+        return self.redis.get(CHAVE_JANELA_INICIAL_CONCLUIDA) == ESCOPO_JANELA_INICIAL
 
     def marcar_janela_inicial_concluida(self, quando):
-        self.redis.set(CHAVE_JANELA_INICIAL_CONCLUIDA, _iso(quando))
+        self.redis.set(CHAVE_JANELA_INICIAL_CONCLUIDA, ESCOPO_JANELA_INICIAL)
 
     def obter(self, prl):
         bruto = self.redis.get(_chave_prl(prl))
