@@ -6,7 +6,7 @@ CHAVE_PRLS = "taskforce:prls"
 CHAVE_EMAILS_AVALIADOS = "taskforce:processed_emails"
 CHAVE_ULTIMO_SCAN = "taskforce:ultimo_scan"
 CHAVE_JANELA_INICIAL_CONCLUIDA = "taskforce:janela_inicial_concluida"
-ESCOPO_JANELA_INICIAL = "insumos-1"
+ESCOPO_JANELA_INICIAL = "insumos-2"
 
 
 def _iso(quando):
@@ -41,6 +41,9 @@ class TaskForceStore:
 
     def marcar_email_avaliado(self, message_id):
         self.redis.sadd(CHAVE_EMAILS_AVALIADOS, message_id)
+
+    def limpar_emails_avaliados(self):
+        self.redis.delete(CHAVE_EMAILS_AVALIADOS)
 
     def obter_ultimo_scan(self):
         return _parse_data(self.redis.get(CHAVE_ULTIMO_SCAN))

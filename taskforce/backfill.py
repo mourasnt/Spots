@@ -9,7 +9,7 @@ from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
-from taskforce.parser import parse_email_taskforce
+from taskforce.parser import grupos_somente_insumos, parse_email_taskforce
 from taskforce.replies import (
     analisar_resposta,
     data_da_mensagem,
@@ -136,11 +136,13 @@ def executar_backfill(service, store, dias=90, agora=None):
         ids_avaliados.append(msg_id)
 
         assunto = obter_cabecalho(msg, "Subject")
-        if not assunto or _RE_ASSUNTO_RESPOSTA.match(assunto):
+        if not assunto:
             continue
 
         html = extrair_html_do_payload(msg.get("payload") or {})
         grupos = parse_email_taskforce(assunto, html or "")
+        if _RE_ASSUNTO_RESPOSTA.match(assunto) and not grupos_somente_insumos(grupos):
+            continue
         if not grupos:
             continue
 

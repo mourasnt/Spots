@@ -2,7 +2,7 @@ import logging
 import re
 from datetime import datetime, timedelta, timezone
 
-from taskforce.parser import parse_email_taskforce
+from taskforce.parser import grupos_somente_insumos, parse_email_taskforce
 from taskforce.replies import (
     analisar_resposta,
     data_da_mensagem,
@@ -61,6 +61,8 @@ def _listar_ids_mensagens(service, query):
 def _descobrir_pedidos(service, store, agora):
     ultimo_scan = store.obter_ultimo_scan()
     importacao_inicial = not store.janela_inicial_concluida()
+    if importacao_inicial:
+        store.limpar_emails_avaliados()
     if importacao_inicial or not ultimo_scan:
         base = agora - JANELA_INICIAL
     else:
@@ -81,12 +83,16 @@ def _descobrir_pedidos(service, store, agora):
         avaliados += 1
 
         assunto = obter_cabecalho(msg, "Subject")
-        if not assunto or _RE_ASSUNTO_RESPOSTA.match(assunto):
+        if not assunto:
             store.marcar_email_avaliado(msg_id)
             continue
 
         html = extrair_html_do_payload(msg.get("payload") or {})
         grupos = parse_email_taskforce(assunto, html or "")
+
+        if _RE_ASSUNTO_RESPOSTA.match(assunto) and not grupos_somente_insumos(grupos):
+            store.marcar_email_avaliado(msg_id)
+            continue
 
         if grupos:
             recebido_em = data_da_mensagem(msg)

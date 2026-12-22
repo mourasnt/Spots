@@ -57,6 +57,11 @@ TIPOS_MONITORADOS = {
     "transferencia insumos",
 }
 
+TIPOS_INSUMOS = {
+    "transferencia de insumos",
+    "transferencia insumos",
+}
+
 
 def normalizar_chave(texto):
     """Normaliza cabeçalhos/valores: sem acento, minúsculo, só alfanumérico."""
@@ -102,6 +107,17 @@ def linha_e_task_force(cabecalhos, valores):
     if indice_tipo is None or indice_tipo >= len(valores or []):
         return False
     return normalizar_chave(valores[indice_tipo]) in TIPOS_MONITORADOS
+
+
+def grupos_somente_insumos(grupos):
+    """Informa se todos os grupos de rotas são de Insumos."""
+    rotas = [rota for grupo in grupos or [] for rota in grupo.get("rotas") or []]
+    if not rotas:
+        return False
+    return all(
+        normalizar_chave(rota.get("tipo_operacao")) in TIPOS_INSUMOS
+        for rota in rotas
+    )
 
 
 def parse_email_taskforce(assunto, html):

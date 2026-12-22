@@ -93,6 +93,21 @@ def test_monitora_taskforce_e_insumos_no_mesmo_email():
     assert [r["rota"] for r in grupos[1]["rotas"]] == ["LSP-126"]
 
 
+def test_grupos_somente_insumos_detecta_apenas_insumos():
+    from taskforce.parser import grupos_somente_insumos
+
+    insumos = [{"prl": "PRL-1", "rotas": [{"tipo_operacao": "Transferência de Insumos"}]}]
+    taskforce = [{"prl": "PRL-2", "rotas": [{"tipo_operacao": "Task Force"}]}]
+    misto = [
+        {"prl": "PRL-3", "rotas": [{"tipo_operacao": "Task Force"}, {"tipo_operacao": "Transferência de Insumos"}]}
+    ]
+
+    assert grupos_somente_insumos(insumos) is True
+    assert grupos_somente_insumos(taskforce) is False
+    assert grupos_somente_insumos(misto) is False
+    assert grupos_somente_insumos([]) is False
+
+
 def test_ignora_tipos_fora_do_escopo_do_monitor():
     for tipo in ("Campanha", "Devolução Spot RTS", "Transferência de Equipamento"):
         linha = list(LINHA_TASKFORCE_5057)

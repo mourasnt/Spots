@@ -162,6 +162,37 @@ def test_backfill_monitora_insumos(redis_client):
     }
 
 
+def test_backfill_cria_prl_para_resposta_de_insumos(redis_client):
+    store = TaskForceStore(redis_client)
+    gmail = FakeGmail()
+    gmail.add_message(
+        _pedido_insumos(
+            msg_id="msg-resp-ins",
+            thread_id="thread-resp-ins",
+            recebido_em=AGORA - timedelta(minutes=30),
+        )
+    )
+    # Forçamos o assunto de resposta para exercitar o caminho de Insumos.
+    mensagem = _pedido_insumos(
+        msg_id="msg-resp-ins",
+        thread_id="thread-resp-ins",
+        recebido_em=AGORA - timedelta(minutes=30),
+    )
+    mensagem["payload"]["headers"] = [
+        {"name": "From", "value": "'Ykaro' via Operação <operacao@3zx.com.br>"},
+        {"name": "Subject", "value": "Re: Transferência Spot PRL-5057"},
+    ]
+    gmail.mensagens["msg-resp-ins"] = mensagem
+    gmail.threads_por_id["thread-resp-ins"] = ["msg-resp-ins"]
+
+    resumo = executar_backfill(gmail, store, dias=90, agora=AGORA)
+
+    doc = store.obter("PRL-5057")
+    assert doc is not None
+    assert resumo["prls_criados"] == 1
+    assert resumo["aguardando"] == 1
+
+
 def test_backfill_preserva_prl_existente_ja_avaliado(redis_client):
     store = TaskForceStore(redis_client)
     gmail = FakeGmail()

@@ -194,6 +194,45 @@ def test_descoberta_inicial_inclui_insumos_como_task_force(redis_client, agora):
     assert doc["rotas"][0]["tipo_operacao"] == "Transferência de Insumos"
 
 
+def test_descoberta_inicial_reprocessa_emails_avaliados_do_escopo_antigo(redis_client, agora):
+    store = TaskForceStore(redis_client)
+    gmail = FakeGmail()
+    gmail.add_message(_pedido(recebido_em=agora - timedelta(days=60)))
+    store.marcar_email_avaliado("msg-tf")
+
+    resultado = processar_taskforce(gmail, store, agora)
+
+    assert resultado["pedidos_avaliados"] == 1
+    assert resultado["prls_criados"] == 1
+    assert store.obter("PRL-5057") is not None
+    assert store.janela_inicial_concluida() is True
+
+
+def test_descoberta_inicial_cria_prl_para_resposta_de_insumos(redis_client, agora):
+    store = TaskForceStore(redis_client)
+    gmail = FakeGmail()
+    recebido = agora - timedelta(minutes=30)
+    gmail.add_message(
+        _pedido(
+            msg_id="msg-resp-insumos",
+            thread_id="thread-resp-insumos",
+            recebido_em=recebido,
+            prl="PRL-4002",
+            rota="R-IN",
+            tipo="Transferência de Insumos",
+            assunto="Re: Transferência Spot PRL-4002 | R-IN",
+        )
+    )
+
+    resultado = processar_taskforce(gmail, store, agora)
+
+    assert resultado["pedidos_avaliados"] == 1
+    assert resultado["prls_criados"] == 1
+    doc = store.obter("PRL-4002")
+    assert doc is not None
+    assert doc["rotas"][0]["tipo_operacao"] == "Transferência de Insumos"
+
+
 def test_descoberta_inicial_importa_emails_dos_ultimos_tres_meses(redis_client, agora):
     store = TaskForceStore(redis_client)
     gmail = FakeGmail()
